@@ -116,6 +116,14 @@ export type FiltriMagazzino = {
   proprietarioId?: number;
   // id del deposito (ubicazione): solo sku con almeno 1 pezzo li' dentro.
   ubicazioneId?: number;
+  // Filtri "non ha" (Release filtri): escludono solo chi ha QUEL tag/proprietario/deposito,
+  // anche se lo sku ha altri tag. Tag: basta averne uno fra quelli scelti per essere escluso.
+  escludiTagIds?: number[];
+  escludiProprietarioId?: number;
+  escludiUbicazioneId?: number;
+  // Solo picker: "si" = solo sku gia' presenti in un batch di questo canale (qualunque stato),
+  // "no" = solo sku che non sono in nessun batch di questo canale.
+  giaInBatch?: { valore: "si" | "no"; canaleId: number };
   bloccato?: "si" | "no";
   disponibilita?: "disponibile" | "esaurito";
   senzaFoto?: boolean;
@@ -301,6 +309,17 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
       exists(db.select({ uno: sql`1` }).from(skuTag).where(and(eq(skuTag.skuId, sku.id), eq(skuTag.tagId, tagId))))
     );
   }
+  // Filtro "non ha il tag": esclude chi ha almeno uno dei tag scelti.
+  if (filtri.escludiTagIds && filtri.escludiTagIds.length > 0) {
+    condizioniWhere.push(
+      notExists(
+        db
+          .select({ uno: sql`1` })
+          .from(skuTag)
+          .where(and(eq(skuTag.skuId, sku.id), inArray(skuTag.tagId, filtri.escludiTagIds)))
+      )
+    );
+  }
   if (filtri.tipoId) condizioniWhere.push(eq(sku.tipoId, filtri.tipoId));
   if (filtri.condizione) {
     condizioniWhere.push(eq(sku.condizione, filtri.condizione as (typeof condizioneEnum.enumValues)[number]));
@@ -316,6 +335,37 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
           .where(and(eq(movimentiMagazzino.skuId, sku.id), eq(movimentiMagazzino.proprietarioId, filtri.proprietarioId!)))
       )
     );
+  }
+  if (filtri.escludiProprietarioId) {
+    condizioniWhere.push(
+      notExists(
+        db
+          .select({ uno: sql`1` })
+          .from(movimentiMagazzino)
+          .where(and(eq(movimentiMagazzino.skuId, sku.id), eq(movimentiMagazzino.proprietarioId, filtri.escludiProprietarioId!)))
+      )
+    );
+  }
+  if (filtri.escludiUbicazioneId) {
+    // "Non nel deposito": nessun pezzo li' dentro (saldo <= 0 o nessun movimento).
+    condizioniWhere.push(
+      notExists(
+        db
+          .select({ uno: sql`1` })
+          .from(movimentiMagazzino)
+          .where(and(eq(movimentiMagazzino.skuId, sku.id), eq(movimentiMagazzino.ubicazioneId, filtri.escludiUbicazioneId!)))
+          .groupBy(movimentiMagazzino.skuId)
+          .having(sql`sum(${movimentiMagazzino.quantitaDelta}) > 0`)
+      )
+    );
+  }
+  if (filtri.giaInBatch) {
+    const dentro = db
+      .select({ uno: sql`1` })
+      .from(batchLotti)
+      .innerJoin(batchPubblicazione, eq(batchPubblicazione.id, batchLotti.batchId))
+      .where(and(eq(batchLotti.skuId, sku.id), eq(batchPubblicazione.canaleId, filtri.giaInBatch.canaleId)));
+    condizioniWhere.push(filtri.giaInBatch.valore === "si" ? exists(dentro) : notExists(dentro));
   }
   if (filtri.ubicazioneId) {
     condizioniWhere.push(

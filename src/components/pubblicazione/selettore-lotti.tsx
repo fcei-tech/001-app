@@ -148,6 +148,35 @@ function sottoscriviColonne(listener: () => void) {
   return () => colonneListeners.delete(listener);
 }
 
+// Colonna "Disponibile": si accende e si spegne dal menu Colonne (di default accesa). Vale solo per la
+// tabella a schermo: non finisce mai nei PDF ne' nei CSV.
+const CHIAVE_DISPONIBILE = "posterclub.pubblicazione.selettoreLotti.mostraDisponibile.v1";
+let disponibileCache: boolean | null = null;
+const disponibileListeners = new Set<() => void>();
+function leggiMostraDisponibile(): boolean {
+  if (disponibileCache !== null) return disponibileCache;
+  if (typeof window === "undefined") return true;
+  try {
+    disponibileCache = window.localStorage.getItem(CHIAVE_DISPONIBILE) !== "no";
+  } catch {
+    disponibileCache = true;
+  }
+  return disponibileCache;
+}
+function scriviMostraDisponibile(v: boolean) {
+  disponibileCache = v;
+  try {
+    window.localStorage.setItem(CHIAVE_DISPONIBILE, v ? "si" : "no");
+  } catch {
+    // preferenza non salvata - non blocca l'uso
+  }
+  disponibileListeners.forEach((l) => l());
+}
+function sottoscriviMostraDisponibile(listener: () => void) {
+  disponibileListeners.add(listener);
+  return () => disponibileListeners.delete(listener);
+}
+
 function IntestazioneOrdinabile({
   etichetta,
   chiave,
@@ -238,6 +267,13 @@ export type FiltriPickerIniziali = {
   quantitaMax: string;
   // Tag scelti come filtro: id separati da virgola ("" = nessuno).
   tag: string;
+  // Filtri "non ha" (escludono solo chi ha quel tag / proprietario / deposito) e deposito.
+  notag: string;
+  noproprieta: string;
+  deposito: string;
+  nodeposito: string;
+  // "Gia' in un batch di questo portale": tutti / si / no.
+  inbatch: string;
 };
 
 export function SelettoreLottiBatch({
@@ -245,6 +281,7 @@ export function SelettoreLottiBatch({
   tagDisponibili,
   tipi,
   proprietari,
+  ubicazioni,
   batchId,
   canaleId,
   basePath,
@@ -256,6 +293,7 @@ export function SelettoreLottiBatch({
   tagDisponibili: TagBreve[];
   tipi: { id: number; nome: string }[];
   proprietari: { id: number; nome: string }[];
+  ubicazioni: { id: number; nome: string }[];
   batchId: number;
   canaleId: number;
   // Percorso base della pagina batch corrente (es. /pubblicazione/3/12) - i
@@ -278,6 +316,7 @@ export function SelettoreLottiBatch({
   const { selezionati, gestisciSeleziona, segnalaShift, selezionaTutti } = useSelezioneMultipla<number>(
     righe.map((r) => r.id)
   );
+  const mostraDisponibile = useSyncExternalStore(sottoscriviMostraDisponibile, leggiMostraDisponibile, () => true);
   const colonneScelte = useMemo(() => COLONNE.filter((c) => colonne[c.id]), [colonne]);
   // Ordine scelto trascinando le intestazioni (solo queste: Sku, Disponibile e Impegnato restano fermi).
   const [ordineSalvato, impostaOrdine] = useOrdineColonne("posterclub.pubblicazione.selettoreLotti.ordineColonne.v1");
@@ -298,6 +337,7 @@ export function SelettoreLottiBatch({
   // picker degli altri canali, non solo quello aperto in questo momento.
   function ripristinaColonne() {
     scriviColonneSalvate(COLONNE_DI_DEFAULT);
+    scriviMostraDisponibile(true);
     impostaOrdine([]);
   }
 
@@ -342,6 +382,11 @@ export function SelettoreLottiBatch({
     if (f.quantitaMin) params.set("quantitaMin", f.quantitaMin);
     if (f.quantitaMax) params.set("quantitaMax", f.quantitaMax);
     if (f.tag) params.set("tag", f.tag);
+    if (f.notag) params.set("notag", f.notag);
+    if (f.noproprieta !== "tutti") params.set("noproprieta", f.noproprieta);
+    if (f.deposito !== "tutti") params.set("deposito", f.deposito);
+    if (f.nodeposito !== "tutti") params.set("nodeposito", f.nodeposito);
+    if (f.inbatch !== "tutti") params.set("inbatch", f.inbatch);
     if (!azzeraOrdinamento) {
       const ordinaFinale = ordinaOverride ?? ordinaAttuale;
       const direzioneFinale = ordinaOverride ? (direzioneOverride ?? "asc") : direzioneAttuale;
@@ -365,6 +410,7 @@ export function SelettoreLottiBatch({
       q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", confoto: "no",
       prezzoEbayMin: "", prezzoEbayMax: "", prezzoCatawikiMin: "", prezzoCatawikiMax: "",
       riservaCatawikiMin: "", riservaCatawikiMax: "", quantitaMin: "", quantitaMax: "", tag: "",
+      notag: "", noproprieta: "tutti", deposito: "tutti", nodeposito: "tutti", inbatch: "tutti",
     };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
@@ -393,6 +439,13 @@ export function SelettoreLottiBatch({
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.tag).includes(x.id))) {
     chips.push({ id: `tag-${t.id}`, etichetta: "Tag", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
   }
+  for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.notag).includes(x.id))) {
+    chips.push({ id: `notag-${t.id}`, etichetta: "Non ha il tag", valore: t.nome, rimuovi: () => cambia({ notag: scriviTagParam(leggiTagParam(filtri.notag).filter((x) => x !== t.id)) }) });
+  }
+  if (filtri.noproprieta !== "tutti") chips.push({ id: "noproprieta", etichetta: "Non del proprietario", valore: nomeDi(proprietari, filtri.noproprieta), rimuovi: () => cambia({ noproprieta: "tutti" }) });
+  if (filtri.deposito !== "tutti") chips.push({ id: "deposito", etichetta: "Deposito", valore: nomeDi(ubicazioni, filtri.deposito), rimuovi: () => cambia({ deposito: "tutti" }) });
+  if (filtri.nodeposito !== "tutti") chips.push({ id: "nodeposito", etichetta: "Non nel deposito", valore: nomeDi(ubicazioni, filtri.nodeposito), rimuovi: () => cambia({ nodeposito: "tutti" }) });
+  if (filtri.inbatch !== "tutti") chips.push({ id: "inbatch", etichetta: "Già in un batch", valore: filtri.inbatch === "si" ? "Sì" : "No", rimuovi: () => cambia({ inbatch: "tutti" }) });
   const range = (id: string, etichetta: string, a: "prezzoEbayMin" | "prezzoCatawikiMin" | "riservaCatawikiMin" | "quantitaMin", b: "prezzoEbayMax" | "prezzoCatawikiMax" | "riservaCatawikiMax" | "quantitaMax") => {
     if (filtri[a] || filtri[b]) chips.push({ id, etichetta, valore: `${filtri[a] || "…"} – ${filtri[b] || "…"}`, rimuovi: () => cambia({ [a]: "", [b]: "" }) });
   };
@@ -432,6 +485,13 @@ export function SelettoreLottiBatch({
                     {c.etichetta}
                   </DropdownMenuCheckboxItem>
                 ))}
+                <DropdownMenuCheckboxItem
+                  checked={mostraDisponibile}
+                  onCheckedChange={(v) => scriviMostraDisponibile(v === true)}
+                  onSelect={(e) => e.preventDefault()}
+                >
+                  Disponibile
+                </DropdownMenuCheckboxItem>
                 {colonneVisibili.length > 1 && (
                   <>
                     <DropdownMenuSeparator />
@@ -480,6 +540,19 @@ export function SelettoreLottiBatch({
         <CampoFiltro etichetta="Tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.tag)} onChange={(ids) => cambia({ tag: scriviTagParam(ids) })} />
         </CampoFiltro>
+        <CampoFiltro etichetta="Non ha il tag">
+          <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.notag)} onChange={(ids) => cambia({ notag: scriviTagParam(ids) })} />
+        </CampoFiltro>
+        <CampoFiltro etichetta="Già in un batch di questo portale">
+          <Select value={filtri.inbatch} onValueChange={(v) => cambia({ inbatch: v })}>
+            <SelectTrigger aria-label="Già in un batch"><SelectValue placeholder="Tutti" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="tutti">Tutti</SelectItem>
+              <SelectItem value="si">Sì</SelectItem>
+              <SelectItem value="no">No</SelectItem>
+            </SelectContent>
+          </Select>
+        </CampoFiltro>
         <CampoFiltro etichetta="Tipo">
           <Select value={filtri.tipo} onValueChange={(v) => cambia({ tipo: v })}>
             <SelectTrigger aria-label="Tipo"><SelectValue placeholder="Tutti" /></SelectTrigger>
@@ -504,6 +577,33 @@ export function SelettoreLottiBatch({
             <SelectContent>
               <SelectItem value="tutti">Tutti</SelectItem>
               {proprietari.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </CampoFiltro>
+        <CampoFiltro etichetta="Non del proprietario">
+          <Select value={filtri.noproprieta} onValueChange={(v) => cambia({ noproprieta: v })}>
+            <SelectTrigger aria-label="Non del proprietario"><SelectValue placeholder="Nessuno" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="tutti">Nessuno</SelectItem>
+              {proprietari.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </CampoFiltro>
+        <CampoFiltro etichetta="Deposito">
+          <Select value={filtri.deposito} onValueChange={(v) => cambia({ deposito: v })}>
+            <SelectTrigger aria-label="Deposito"><SelectValue placeholder="Tutti" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="tutti">Tutti</SelectItem>
+              {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </CampoFiltro>
+        <CampoFiltro etichetta="Non nel deposito">
+          <Select value={filtri.nodeposito} onValueChange={(v) => cambia({ nodeposito: v })}>
+            <SelectTrigger aria-label="Non nel deposito"><SelectValue placeholder="Nessuno" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="tutti">Nessuno</SelectItem>
+              {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
             </SelectContent>
           </Select>
         </CampoFiltro>
@@ -616,14 +716,16 @@ export function SelettoreLottiBatch({
                       onOrdina={gestisciOrdinamento}
                     />
                   ))}
-                  <IntestazioneOrdinabile
-                    etichetta="Disponibile"
-                    chiave="disponibile"
-                    attiva={ordinamentoCorrente === "disponibile"}
-                    direzione={direzioneAttuale}
-                    allineaDestra
-                    onOrdina={gestisciOrdinamento}
-                  />
+                  {mostraDisponibile && (
+                    <IntestazioneOrdinabile
+                      etichetta="Disponibile"
+                      chiave="disponibile"
+                      attiva={ordinamentoCorrente === "disponibile"}
+                      direzione={direzioneAttuale}
+                      allineaDestra
+                      onOrdina={gestisciOrdinamento}
+                    />
+                  )}
                   <IntestazioneOrdinabile
                     etichetta="Impegnato"
                     chiave="impegnato"
@@ -648,7 +750,7 @@ export function SelettoreLottiBatch({
                           {c.render(r)}
                         </TableCell>
                       ))}
-                      <TableCell className="text-right tabular-nums">{r.quantitaDisponibile}</TableCell>
+                      {mostraDisponibile && <TableCell className="text-right tabular-nums">{r.quantitaDisponibile}</TableCell>}
                       <TableCell className="text-right tabular-nums">
                         {r.impegnato > 0 ? (
                           <span

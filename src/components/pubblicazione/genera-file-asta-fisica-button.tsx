@@ -9,6 +9,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { EsitoGenerazione } from "@/components/pubblicazione/esito-generazione";
 import { generaFilePdfAstaFisicaAction } from "@/app/pubblicazione/actions";
 
 type Riga = { skuCode: string; artista: string; opera: string };
@@ -72,16 +73,20 @@ export function GeneraFileAstaFisicaButton({
   );
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="relative flex flex-col items-end gap-2">
       <Button type="button" onClick={genera} disabled={disabled || pending}>
         {pending ? "Genero il PDF…" : "Genera PDF"}
       </Button>
       {disabled && motivoDisabilitato && !esito && (
         <p className="max-w-sm text-right text-xs text-muted-foreground">{motivoDisabilitato}</p>
       )}
-      {errore && <p className="max-w-sm text-right text-sm text-destructive">{errore}</p>}
+      {errore && (
+        <EsitoGenerazione tono="errore" onChiudi={() => setErrore(null)}>
+          <p>{errore}</p>
+        </EsitoGenerazione>
+      )}
       {esito && (
-        <div className="w-full max-w-md rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
+        <EsitoGenerazione onChiudi={() => setEsito(null)}>
           <p className="font-medium">
             PDF generato{esito.passatoAPubblicato ? " e batch segnato come Inviato" : " (stato del batch invariato)"}.
           </p>
@@ -102,7 +107,7 @@ export function GeneraFileAstaFisicaButton({
               {elenco(esito.senzaFoto)}
             </div>
           )}
-        </div>
+        </EsitoGenerazione>
       )}
     </div>
   );

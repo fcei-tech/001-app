@@ -13,7 +13,6 @@ import {
   CATAWIKI_LANGUAGE,
   CATAWIKI_MINIMO_FOTO,
   CATAWIKI_OBJECT_TYPE,
-  CATAWIKI_PROFILI_SPEDIZIONE,
   CATAWIKI_SEPARATORE_FOTO,
   CATAWIKI_START_BIDDING_FROM,
   FRASE_CONDIZIONI_STANDARD,
@@ -182,7 +181,6 @@ export function generaRigaCatawiki(
   impostazioni: ImpostazioniBatchCatawiki
 ): string[] {
   const condizioneTesto = CATAWIKI_CONDIZIONE_TESTO[riga.condizioneCodice] ?? "";
-  const profilo = CATAWIKI_PROFILI_SPEDIZIONE[impostazioni.profiloSpedizione];
 
   const colonne: string[] = new Array(45).fill("");
   colonne[2] = CATAWIKI_AUCTION_TYPE; // C: Auction Type
@@ -199,7 +197,7 @@ export function generaRigaCatawiki(
   colonne[34] = formatPrezzo(riga.stimaLotto); // AI: Estimated lot value
   colonne[35] = formatPrezzo(riga.riservaFinale); // AJ: Reserve price
   colonne[36] = CATAWIKI_START_BIDDING_FROM; // AK: Start bidding from
-  colonne[43] = profilo.id; // AR: Shipping profile
+  colonne[43] = impostazioni.profiloSpedizione.trim(); // AR: Shipping profile (codice scritto dall'utente nel batch)
   colonne[44] = impostazioni.messaggioEsperto.trim(); // AS: Message to Expert
 
   return colonne;

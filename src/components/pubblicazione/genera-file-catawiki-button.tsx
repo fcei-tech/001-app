@@ -12,6 +12,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { generaFileCatawikiAction } from "@/app/pubblicazione/actions";
+import { EsitoGenerazione } from "@/components/pubblicazione/esito-generazione";
 import { ETICHETTA_ERRORE_VALIDAZIONE, type TipoErroreValidazione } from "@/lib/catawiki-resolver";
 
 type Scartato = { skuCode: string; artista: string; opera: string; errori: TipoErroreValidazione[] };
@@ -54,16 +55,20 @@ export function GeneraFileCatawikiButton({
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="relative flex flex-col items-end gap-2">
       <Button type="button" onClick={genera} disabled={disabled || pending}>
         {pending ? "Genero…" : "Genera file"}
       </Button>
       {disabled && motivoDisabilitato && !scartati && (
         <p className="max-w-sm text-right text-xs text-muted-foreground">{motivoDisabilitato}</p>
       )}
-      {errore && <p className="max-w-sm text-right text-sm text-destructive">{errore}</p>}
+      {errore && (
+        <EsitoGenerazione tono="errore" onChiudi={() => setErrore(null)}>
+          <p>{errore}</p>
+        </EsitoGenerazione>
+      )}
       {scartati && (
-        <div className="w-full max-w-md rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
+        <EsitoGenerazione onChiudi={() => setScartati(null)}>
           {scartati.length === 0 ? (
             <p>File generato e batch segnato come Inviato — nessun lotto escluso.</p>
           ) : (
@@ -82,7 +87,7 @@ export function GeneraFileCatawikiButton({
               </ul>
             </>
           )}
-        </div>
+        </EsitoGenerazione>
       )}
     </div>
   );

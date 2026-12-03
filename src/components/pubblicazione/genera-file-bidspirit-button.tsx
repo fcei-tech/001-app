@@ -7,6 +7,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { EsitoGenerazione } from "@/components/pubblicazione/esito-generazione";
 import { generaFileBidspiritAction } from "@/app/pubblicazione/actions";
 
 type Scartato = { skuCode: string; artista: string; opera: string; motivi: string[] };
@@ -61,7 +62,7 @@ export function GeneraFileBidspiritButton({
   }
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="relative flex flex-col items-end gap-2">
       <Button
         type="button"
         onClick={() => (giaInviato ? setAvviso(true) : genera(false))}
@@ -73,7 +74,7 @@ export function GeneraFileBidspiritButton({
         <p className="max-w-sm text-right text-xs text-muted-foreground">{motivoDisabilitato}</p>
       )}
       {avviso && (
-        <div className="w-full max-w-md rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
+        <EsitoGenerazione onChiudi={() => setAvviso(false)}>
           <p className="mb-2">
             Questo batch risulta gia&apos; <b>Inviato</b>. Bidspirit non sovrascrive i lotti gia&apos; caricati: se
             importi di nuovo questo file, i lotti saranno <b>doppi</b> sul portale (poi li archivi tu).
@@ -86,11 +87,15 @@ export function GeneraFileBidspiritButton({
               Genera comunque
             </Button>
           </div>
-        </div>
+        </EsitoGenerazione>
       )}
-      {errore && <p className="max-w-sm text-right text-sm text-destructive">{errore}</p>}
+      {errore && (
+        <EsitoGenerazione tono="errore" onChiudi={() => setErrore(null)}>
+          <p>{errore}</p>
+        </EsitoGenerazione>
+      )}
       {esportati !== null && scartati && (
-        <div className="w-full max-w-md rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm">
+        <EsitoGenerazione onChiudi={() => { setEsportati(null); setScartati(null); }}>
           <p className="mb-1 font-medium">
             File generato con {esportati} lott{esportati === 1 ? "o" : "i"}
             {scartati.length > 0
@@ -106,7 +111,7 @@ export function GeneraFileBidspiritButton({
               ))}
             </ul>
           )}
-        </div>
+        </EsitoGenerazione>
       )}
     </div>
   );

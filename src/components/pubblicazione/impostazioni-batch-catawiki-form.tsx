@@ -2,7 +2,7 @@
 
 // Form "Impostazioni batch" (livello 2 del modello a 3 livelli, SOLO
 // Catawiki - vedi ImpostazioniBatchCatawiki in src/lib/catawiki-resolver.ts):
-// profilo di spedizione, riserva attiva si/no per tutto il batch, i due
+// codice di spedizione, riserva attiva si/no per tutto il batch, i due
 // modificatori (%prezzo/€riserva) e il messaggio esperto. Un solo bottone
 // Salva per l'intero form (a differenza delle celle Prezzo/Riserva/
 // Condizione per lotto, che salvano da sole) - queste impostazioni si
@@ -13,9 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { aggiornaImpostazioniBatchCatawikiAction } from "@/app/pubblicazione/actions";
-import { CATAWIKI_PROFILI_SPEDIZIONE, type ProfiloSpedizioneCatawiki } from "@/lib/catawiki-config";
 import type { ImpostazioniBatchCatawiki } from "@/lib/catawiki-resolver";
 
 export function ImpostazioniBatchCatawikiForm({
@@ -29,11 +27,11 @@ export function ImpostazioniBatchCatawikiForm({
   canaleId: number;
   valoreIniziale: ImpostazioniBatchCatawiki;
   disabilitato: boolean;
-  // Bidspirit: niente profilo di spedizione, riserva sempre attiva, niente messaggio a Expert.
+  // Bidspirit: niente codice di spedizione, riserva sempre attiva, niente messaggio a Expert.
   variante?: "catawiki" | "bidspirit";
 }) {
   const bidspirit = variante === "bidspirit";
-  const [profiloSpedizione, setProfiloSpedizione] = useState<ProfiloSpedizioneCatawiki>(valoreIniziale.profiloSpedizione);
+  const [profiloSpedizione, setProfiloSpedizione] = useState(valoreIniziale.profiloSpedizione);
   const [riservaAttiva, setRiservaAttiva] = useState(valoreIniziale.riservaAttiva);
   const [modPrezzo, setModPrezzo] = useState(String(valoreIniziale.modificatorePrezzoPercentuale));
   const [modRiserva, setModRiserva] = useState(String(valoreIniziale.modificatoreRiservaEur));
@@ -71,23 +69,20 @@ export function ImpostazioniBatchCatawikiForm({
     <div className="grid gap-4 sm:grid-cols-2">
       {!bidspirit && (
       <div className="space-y-1.5">
-        <Label>Profilo di spedizione</Label>
-        <Select
+        <Label htmlFor="codice-spedizione">Codice di spedizione (obbligatorio)</Label>
+        <Input
+          id="codice-spedizione"
           value={profiloSpedizione}
-          onValueChange={(v) => setProfiloSpedizione(v as ProfiloSpedizioneCatawiki)}
+          onChange={(e) => setProfiloSpedizione(e.target.value)}
           disabled={disabilitato}
-        >
-          <SelectTrigger className="h-9 w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {(Object.keys(CATAWIKI_PROFILI_SPEDIZIONE) as ProfiloSpedizioneCatawiki[]).map((k) => (
-              <SelectItem key={k} value={k}>
-                {CATAWIKI_PROFILI_SPEDIZIONE[k].etichetta}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+          inputMode="numeric"
+          required
+          aria-invalid={!profiloSpedizione.trim()}
+          className={!profiloSpedizione.trim() && !disabilitato ? "border-destructive" : undefined}
+        />
+        {!profiloSpedizione.trim() && !disabilitato && (
+          <p className="text-xs text-destructive">Scrivilo e salva: senza il codice il file non si genera.</p>
+        )}
       </div>
       )}
 

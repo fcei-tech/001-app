@@ -37,10 +37,6 @@ import {
   ripulisciSilenziamentiRisolti,
 } from "@/db/silenziamenti-queries";
 import {
-  CATAWIKI_PROFILI_SPEDIZIONE,
-  type ProfiloSpedizioneCatawiki,
-} from "@/lib/catawiki-config";
-import {
   impostazioniBatchEffettive,
   risolviBatchCatawiki,
   opzioniDaRegole,
@@ -349,7 +345,7 @@ export async function aggiornaCampoOverrideLottoAction(input: {
 }
 
 // Impostazioni di livello batch, SOLO Catawiki per questa release (2026-09-
-// 28, generazione output): profilo di spedizione, riserva attiva si/no per
+// 28, generazione output): codice di spedizione, riserva attiva si/no per
 // tutto il batch, i due modificatori (%prezzo/€riserva) e il messaggio
 // esperto - vedi ImpostazioniBatchCatawiki in src/lib/catawiki-resolver.ts.
 // Bloccata su batch gia' "pubblicato" (stesso principio di aggiornaOverride
@@ -372,13 +368,11 @@ export async function aggiornaImpostazioniBatchCatawikiAction(formData: FormData
   }
 
   const precedenti = impostazioniBatchEffettive(batch.impostazioniBatch, batch.canale.nome);
-  // Bidspirit non ha profilo di spedizione ne' messaggio a Expert: si tengono i valori esistenti.
+  // Bidspirit non ha codice di spedizione ne' messaggio a Expert: si tengono i valori esistenti.
   let profiloSpedizione = precedenti.profiloSpedizione as string;
   if (!isBidspirit) {
-    profiloSpedizione = (formData.get("profiloSpedizione") ?? "").toString();
-    if (!(profiloSpedizione in CATAWIKI_PROFILI_SPEDIZIONE)) {
-      throw new Error("Profilo di spedizione non valido");
-    }
+    // Casella libera: si salva anche vuota (per poter salvare i modificatori), ma senza codice il file non si genera.
+    profiloSpedizione = (formData.get("profiloSpedizione") ?? "").toString().trim();
   }
   const riservaAttiva = isBidspirit ? true : formData.get("riservaAttiva") === "on";
   const modificatorePrezzoPercentuale = Number(formData.get("modificatorePrezzoPercentuale") ?? 0) || 0;
@@ -389,7 +383,7 @@ export async function aggiornaImpostazioniBatchCatawikiAction(formData: FormData
   const messaggioEsperto = isBidspirit ? precedenti.messaggioEsperto : (formData.get("messaggioEsperto") ?? "").toString();
 
   const impostazioni: ImpostazioniBatchCatawiki = {
-    profiloSpedizione: profiloSpedizione as ProfiloSpedizioneCatawiki,
+    profiloSpedizione,
     riservaAttiva,
     modificatorePrezzoPercentuale,
     modificatoreRiservaEur,
@@ -434,6 +428,9 @@ export async function generaFileCatawikiAction(batchId: number): Promise<{
   if (batch.lotti.length === 0) throw new Error("Il batch non ha lotti");
 
   const impostazioni = impostazioniBatchEffettive(batch.impostazioniBatch, batch.canale.nome);
+  if (!impostazioni.profiloSpedizione.trim()) {
+    throw new Error("Scrivi il codice di spedizione nelle Impostazioni batch e salva, prima di generare il file");
+  }
 
   const skuIds = batch.lotti.map((l) => l.skuId);
   const fotoMappa = await getFotoPerSkuIds(skuIds);

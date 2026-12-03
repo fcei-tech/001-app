@@ -9,17 +9,18 @@
 //
 // Modello a 3 livelli (vedi claude/09c_python_pubblicazione.yaml):
 // 1) canale (costanti fisse, catawiki-config.ts)
-// 2) batch (ImpostazioniBatchCatawiki qui sotto - profilo spedizione,
+// 2) batch (ImpostazioniBatchCatawiki qui sotto - codice di spedizione,
 //    riserva attiva si/no per tutti, modificatori prezzo%/riserva€,
 //    messaggio esperto)
 // 3) override per lotto (prezzo/riserva/condizione - vince sempre sul
 //    livello 1, salvo il caso "riserva disattivata per tutto il batch" che
 //    ha priorita' massima, vedi sotto)
 import type { RegolePrezzi } from "./regole-prezzi-config";
-import { CATAWIKI_MOLTIPLICATORE_RISERVA_FALLBACK, CATAWIKI_SOGLIA_MINIMA_STIMA_IMPORT, type ProfiloSpedizioneCatawiki } from "./catawiki-config";
+import { CATAWIKI_MOLTIPLICATORE_RISERVA_FALLBACK, CATAWIKI_SOGLIA_MINIMA_STIMA_IMPORT } from "./catawiki-config";
 
 export type ImpostazioniBatchCatawiki = {
-  profiloSpedizione: ProfiloSpedizioneCatawiki;
+  // Codice di spedizione scritto dall'utente (colonna "Shipping profile"). "" = non ancora scritto: il file non si genera.
+  profiloSpedizione: string;
   // true (default) = riserva calcolata normalmente (override se presente,
   // altrimenti stima*0.5 + modificatore€). false = nessuna riserva su
   // NESSUN lotto del batch, qualunque sia l'override per lotto - equivalente
@@ -53,15 +54,19 @@ export function impostazioniBatchEffettive(
   nomeCanale: string
 ): ImpostazioniBatchCatawiki {
   const s = (salvate ?? {}) as Partial<ImpostazioniBatchCatawiki>;
+  // Batch vecchi: prima il profilo era una scelta fra tre nomi fissi. Quei nomi non valgono piu': il codice va riscritto.
+  const profiloSalvato = typeof s.profiloSpedizione === "string" ? s.profiloSpedizione.trim() : "";
+  const profiloVecchio = ["standard", "high_value", "freeshipping"].includes(profiloSalvato);
   return {
     ...IMPOSTAZIONI_BATCH_CATAWIKI_DEFAULT,
     ...s,
+    profiloSpedizione: profiloVecchio ? "" : profiloSalvato,
     modificatoreRiservaUnita: s.modificatoreRiservaUnita ?? (nomeCanale === "Bidspirit" ? "percento" : "eur"),
   };
 }
 
 export const IMPOSTAZIONI_BATCH_CATAWIKI_DEFAULT: ImpostazioniBatchCatawiki = {
-  profiloSpedizione: "standard",
+  profiloSpedizione: "",
   riservaAttiva: true,
   modificatorePrezzoPercentuale: 0,
   modificatoreRiservaEur: 0,

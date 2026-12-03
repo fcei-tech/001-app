@@ -554,6 +554,10 @@ export type FiltriIniziali = {
   mancanti: string;
   // Tag scelti come filtro: id separati da virgola ("" = nessuno).
   tag: string;
+  // Filtri "non ha" (escludono solo chi ha quel tag / proprietario / deposito).
+  notag: string;
+  noproprieta: string;
+  nodeposito: string;
 };
 
 export function VistaMagazzino({
@@ -840,6 +844,9 @@ export function VistaMagazzino({
     if (f.senzafoto === "si") params.set("senzafoto", "si");
     if (f.mancanti === "si") params.set("mancanti", "si");
     if (f.tag) params.set("tag", f.tag);
+    if (f.notag) params.set("notag", f.notag);
+    if (f.noproprieta !== "tutti") params.set("noproprieta", f.noproprieta);
+    if (f.nodeposito !== "tutti") params.set("nodeposito", f.nodeposito);
     if (!azzeraOrdinamento) {
       const ordinaFinale = ordinaOverride ?? ordinaAttuale;
       const direzioneFinale = ordinaOverride ? (direzioneOverride ?? "asc") : direzioneAttuale;
@@ -858,7 +865,7 @@ export function VistaMagazzino({
   // "Azzera tutto" toglie tutti i filtri (ricerca compresa); l'ordinamento ha
   // la sua voce "Togli l'ordinamento" nel menu Ordina.
   function azzeraFiltri() {
-    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "" };
+    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "", noproprieta: "tutti", nodeposito: "tutti" };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
   }
@@ -1038,6 +1045,11 @@ export function VistaMagazzino({
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.tag).includes(x.id))) {
     chips.push({ id: `tag-${t.id}`, etichetta: "Tag", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
   }
+  for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.notag).includes(x.id))) {
+    chips.push({ id: `notag-${t.id}`, etichetta: "Non ha il tag", valore: t.nome, rimuovi: () => cambia({ notag: scriviTagParam(leggiTagParam(filtri.notag).filter((x) => x !== t.id)) }) });
+  }
+  if (filtri.noproprieta !== "tutti") chips.push({ id: "noproprieta", etichetta: "Non del proprietario", valore: nomeDi(proprietari, filtri.noproprieta), rimuovi: () => cambia({ noproprieta: "tutti" }) });
+  if (filtri.nodeposito !== "tutti") chips.push({ id: "nodeposito", etichetta: "Non nel deposito", valore: nomeDi(ubicazioni, filtri.nodeposito), rimuovi: () => cambia({ nodeposito: "tutti" }) });
 
   return (
     <>
@@ -1138,6 +1150,9 @@ export function VistaMagazzino({
         <CampoFiltro etichetta="Tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.tag)} onChange={(ids) => cambia({ tag: scriviTagParam(ids) })} />
         </CampoFiltro>
+        <CampoFiltro etichetta="Non ha il tag">
+          <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.notag)} onChange={(ids) => cambia({ notag: scriviTagParam(ids) })} />
+        </CampoFiltro>
         <CampoFiltro etichetta="Tipo">
           <Select value={filtri.tipo} onValueChange={(v) => cambia({ tipo: v })}>
             <SelectTrigger aria-label="Tipo"><SelectValue placeholder="Tutti" /></SelectTrigger>
@@ -1165,11 +1180,29 @@ export function VistaMagazzino({
             </SelectContent>
           </Select>
         </CampoFiltro>
+        <CampoFiltro etichetta="Non del proprietario">
+          <Select value={filtri.noproprieta} onValueChange={(v) => cambia({ noproprieta: v })}>
+            <SelectTrigger aria-label="Non del proprietario"><SelectValue placeholder="Nessuno" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="tutti">Nessuno</SelectItem>
+              {proprietari.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </CampoFiltro>
         <CampoFiltro etichetta="Deposito">
           <Select value={filtri.deposito} onValueChange={(v) => cambia({ deposito: v })}>
             <SelectTrigger aria-label="Deposito"><SelectValue placeholder="Tutti" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="tutti">Tutti</SelectItem>
+              {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
+            </SelectContent>
+          </Select>
+        </CampoFiltro>
+        <CampoFiltro etichetta="Non nel deposito">
+          <Select value={filtri.nodeposito} onValueChange={(v) => cambia({ nodeposito: v })}>
+            <SelectTrigger aria-label="Non nel deposito"><SelectValue placeholder="Nessuno" /></SelectTrigger>
+            <SelectContent>
+              <SelectItem value="tutti">Nessuno</SelectItem>
               {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
             </SelectContent>
           </Select>

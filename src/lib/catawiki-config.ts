@@ -40,18 +40,9 @@ export const CATAWIKI_SOGLIA_MINIMA_STIMA_IMPORT = 200;
 // valore di default quando non specifichi altro.
 export const CATAWIKI_MOLTIPLICATORE_RISERVA_FALLBACK = 0.5;
 
-// 3 profili di spedizione reali confermati per iscritto dal cliente il
-// 2026-08-14 ("questi e solo questi... tutti gli altri sono da cancellare").
-// Scelta a livello di BATCH (impostazioniBatch.profiloSpedizione), non piu'
-// per riga: la colonna SPEDIZIONE_CATAWIKI del vecchio Master non esiste nel
-// nuovo schema sku (decisione esplicita "colonna eliminata dal design",
-// vedi claude/03c_master_config_formule_regole.yaml).
-export const CATAWIKI_PROFILI_SPEDIZIONE = {
-  standard: { id: "1531591", etichetta: "Standard" },
-  high_value: { id: "1531593", etichetta: "High value" },
-  freeshipping: { id: "1531586", etichetta: "Free shipping" },
-} as const;
-export type ProfiloSpedizioneCatawiki = keyof typeof CATAWIKI_PROFILI_SPEDIZIONE;
+// Codice di spedizione (colonna "Shipping profile"): NON e' piu' una costante del
+// software. Lo scrive l'utente a ogni batch Catawiki nelle Impostazioni batch
+// (casella obbligatoria, vuota di partenza).
 
 // --- Testi fissi Description (CONFIG_GENERALE, celle vere lette da
 // MASTER_FINALE_FINALE_v31.xlsx via openpyxl - non dalla documentazione) ---

@@ -111,6 +111,12 @@ type SearchParams = {
   quantitaMax?: string;
   // Filtro per tag: id separati da virgola (lo sku deve averli tutti).
   tag?: string;
+  // Filtri "non ha" (tag, proprietario, deposito), deposito e "gia' in un batch" del picker.
+  notag?: string;
+  noproprieta?: string;
+  deposito?: string;
+  nodeposito?: string;
+  inbatch?: string;
   // Ordinamento della tabella "Lotti nel batch" (clic sul titolo della colonna).
   ordinaLotti?: string;
   dirLotti?: string;
@@ -267,8 +273,13 @@ export default async function BatchPubblicazionePage({
       )
     : [];
   const risoltaPerLottoId = new Map(righeRisolteCatawiki.map((r) => [r.batchLottoId, r]));
+  const codiceSpedizioneMancante = isCatawiki && !impostazioniCatawiki.profiloSpedizione.trim();
   const motivoGeneraDisabilitato =
-    batch.stato === "pubblicato" ? "Batch gia' inviato - genera un nuovo batch per una nuova esportazione." : undefined;
+    batch.stato === "pubblicato"
+      ? "Batch gia' inviato - genera un nuovo batch per una nuova esportazione."
+      : codiceSpedizioneMancante
+        ? "Scrivi il codice di spedizione nelle Impostazioni batch e salva."
+        : undefined;
 
   // Colonne selezionabili della tabella "Lotti nel batch" (2026-09-29): Sku e
   // Azioni restano sempre visibili. Default = colonne presenti prima di questa
@@ -345,7 +356,14 @@ export default async function BatchPubblicazionePage({
   const quantitaMin = numeroParam(sp.quantitaMin);
   const quantitaMax = numeroParam(sp.quantitaMax);
   const tagIds = leggiTagParam(sp.tag);
+  // Filtri "non ha" e "gia' in un batch" (picker).
+  const escludiTagIds = leggiTagParam(sp.notag);
+  const escludiProprietarioId = sp.noproprieta && Number.isInteger(Number(sp.noproprieta)) && Number(sp.noproprieta) > 0 ? Number(sp.noproprieta) : undefined;
+  const ubicazioneId = sp.deposito && Number.isInteger(Number(sp.deposito)) && Number(sp.deposito) > 0 ? Number(sp.deposito) : undefined;
+  const escludiUbicazioneId = sp.nodeposito && Number.isInteger(Number(sp.nodeposito)) && Number(sp.nodeposito) > 0 ? Number(sp.nodeposito) : undefined;
+  const giaInBatchValore = sp.inbatch === "si" || sp.inbatch === "no" ? sp.inbatch : undefined;
   const filtriAttiviPicker = Boolean(
+    escludiTagIds.length > 0 || escludiProprietarioId || ubicazioneId || escludiUbicazioneId || giaInBatchValore ||
     sp.q || tipoId || condizione || proprietarioId || conFoto ||
     prezzoEbayMin != null || prezzoEbayMax != null ||
     prezzoCatawikiMin != null || prezzoCatawikiMax != null ||
@@ -353,7 +371,7 @@ export default async function BatchPubblicazionePage({
     quantitaMin != null || quantitaMax != null || tagIds.length > 0
   );
 
-  const [righeDisponibili, tipi, proprietariElenco, tagDisponibili] = inBozza
+  const [righeDisponibili, tipi, proprietariElenco, tagDisponibili, ubicazioniElenco] = inBozza
     ? await Promise.all([
         // soloDisponibileReale = canale.esclusivo (2026-09-25, sessione 6):
         // esclude gli sku gia' interamente impegnati su un ALTRO canale
@@ -363,7 +381,9 @@ export default async function BatchPubblicazionePage({
         // comportamento precedente.
         getSkuSelezionabiliPerBatch(
           {
-            ricerca: sp.q, tagIds, tipoId, condizione, proprietarioId, conFoto, ordina, direzione,
+            ricerca: sp.q, tagIds, escludiTagIds, escludiProprietarioId, ubicazioneId, escludiUbicazioneId,
+            giaInBatch: giaInBatchValore ? { valore: giaInBatchValore, canaleId: batch.canaleId } : undefined,
+            tipoId, condizione, proprietarioId, conFoto, ordina, direzione,
             prezzoEbayMin, prezzoEbayMax, prezzoCatawikiMin, prezzoCatawikiMax,
             riservaCatawikiMin, riservaCatawikiMax, quantitaMin, quantitaMax,
           },
@@ -372,8 +392,9 @@ export default async function BatchPubblicazionePage({
         getTipiOggetto(),
         getProprietariAttivi(),
         getTagBrevi(),
+        getUbicazioniAttive(),
       ])
-    : [[], [], [], []];
+    : [[], [], [], [], []];
   const righePicker = righeDisponibili.filter((r) => !idGiaInBatch.has(r.id));
 
   // Dati per il form "Consegna" (asta_fisica, 2026-09-25 sessione 5) - solo
@@ -458,7 +479,7 @@ export default async function BatchPubblicazionePage({
                   // la generazione scarica il CSV e porta il batch a Inviato.
                   <GeneraFileCatawikiButton
                     batchId={batch.id}
-                    disabled={batch.stato !== "confermato"}
+                    disabled={batch.stato !== "confermato" || codiceSpedizioneMancante}
                     motivoDisabilitato={motivoGeneraDisabilitato}
                   />
                 )}
@@ -555,6 +576,7 @@ export default async function BatchPubblicazionePage({
               tagDisponibili={tagDisponibili}
               tipi={tipi}
               proprietari={proprietariElenco}
+              ubicazioni={ubicazioniElenco}
               batchId={batch.id}
               canaleId={Number(canaleId)}
               basePath={`/pubblicazione/${canaleId}/${batchId}`}
@@ -574,6 +596,11 @@ export default async function BatchPubblicazionePage({
                 quantitaMin: sp.quantitaMin ?? "",
                 quantitaMax: sp.quantitaMax ?? "",
                 tag: tagIds.join(","),
+                notag: escludiTagIds.join(","),
+                noproprieta: escludiProprietarioId ? String(escludiProprietarioId) : "tutti",
+                deposito: ubicazioneId ? String(ubicazioneId) : "tutti",
+                nodeposito: escludiUbicazioneId ? String(escludiUbicazioneId) : "tutti",
+                inbatch: giaInBatchValore ?? "tutti",
               }}
               ordinaAttuale={ordina}
               direzioneAttuale={direzione ?? "asc"}
@@ -608,7 +635,7 @@ export default async function BatchPubblicazionePage({
             <CardHeader>
               <CardTitle>Impostazioni batch (Catawiki)</CardTitle>
               <CardDescription>
-                Si applicano a tutti i lotti di questo batch - profilo di spedizione, riserva attiva, modificatori
+                Si applicano a tutti i lotti di questo batch - codice di spedizione (obbligatorio), riserva attiva, modificatori
                 prezzo/riserva, messaggio a Expert.
               </CardDescription>
             </CardHeader>
