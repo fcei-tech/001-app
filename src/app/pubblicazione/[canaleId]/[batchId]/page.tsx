@@ -111,11 +111,9 @@ type SearchParams = {
   quantitaMax?: string;
   // Filtro per tag: id separati da virgola (lo sku deve averli tutti).
   tag?: string;
-  // Filtri "non ha" (tag, proprietario, deposito), deposito e "gia' in un batch" del picker.
+  // Filtro "Senza il tag", deposito e "nascondi gli sku gia' in un batch" del picker.
   notag?: string;
-  noproprieta?: string;
   deposito?: string;
-  nodeposito?: string;
   inbatch?: string;
   // Ordinamento della tabella "Lotti nel batch" (clic sul titolo della colonna).
   ordinaLotti?: string;
@@ -358,12 +356,10 @@ export default async function BatchPubblicazionePage({
   const tagIds = leggiTagParam(sp.tag);
   // Filtri "non ha" e "gia' in un batch" (picker).
   const escludiTagIds = leggiTagParam(sp.notag);
-  const escludiProprietarioId = sp.noproprieta && Number.isInteger(Number(sp.noproprieta)) && Number(sp.noproprieta) > 0 ? Number(sp.noproprieta) : undefined;
   const ubicazioneId = sp.deposito && Number.isInteger(Number(sp.deposito)) && Number(sp.deposito) > 0 ? Number(sp.deposito) : undefined;
-  const escludiUbicazioneId = sp.nodeposito && Number.isInteger(Number(sp.nodeposito)) && Number(sp.nodeposito) > 0 ? Number(sp.nodeposito) : undefined;
-  const giaInBatchValore = sp.inbatch === "si" || sp.inbatch === "no" ? sp.inbatch : undefined;
+  const nascondiGiaInBatch = sp.inbatch === "no";
   const filtriAttiviPicker = Boolean(
-    escludiTagIds.length > 0 || escludiProprietarioId || ubicazioneId || escludiUbicazioneId || giaInBatchValore ||
+    escludiTagIds.length > 0 || ubicazioneId || nascondiGiaInBatch ||
     sp.q || tipoId || condizione || proprietarioId || conFoto ||
     prezzoEbayMin != null || prezzoEbayMax != null ||
     prezzoCatawikiMin != null || prezzoCatawikiMax != null ||
@@ -381,8 +377,8 @@ export default async function BatchPubblicazionePage({
         // comportamento precedente.
         getSkuSelezionabiliPerBatch(
           {
-            ricerca: sp.q, tagIds, escludiTagIds, escludiProprietarioId, ubicazioneId, escludiUbicazioneId,
-            giaInBatch: giaInBatchValore ? { valore: giaInBatchValore, canaleId: batch.canaleId } : undefined,
+            ricerca: sp.q, tagIds, escludiTagIds, ubicazioneId,
+            giaInBatch: nascondiGiaInBatch ? { valore: "no", canaleId: batch.canaleId } : undefined,
             tipoId, condizione, proprietarioId, conFoto, ordina, direzione,
             prezzoEbayMin, prezzoEbayMax, prezzoCatawikiMin, prezzoCatawikiMax,
             riservaCatawikiMin, riservaCatawikiMax, quantitaMin, quantitaMax,
@@ -577,6 +573,7 @@ export default async function BatchPubblicazionePage({
               tipi={tipi}
               proprietari={proprietariElenco}
               ubicazioni={ubicazioniElenco}
+              nomeCanale={batch.canale.nome}
               batchId={batch.id}
               canaleId={Number(canaleId)}
               basePath={`/pubblicazione/${canaleId}/${batchId}`}
@@ -597,10 +594,8 @@ export default async function BatchPubblicazionePage({
                 quantitaMax: sp.quantitaMax ?? "",
                 tag: tagIds.join(","),
                 notag: escludiTagIds.join(","),
-                noproprieta: escludiProprietarioId ? String(escludiProprietarioId) : "tutti",
                 deposito: ubicazioneId ? String(ubicazioneId) : "tutti",
-                nodeposito: escludiUbicazioneId ? String(escludiUbicazioneId) : "tutti",
-                inbatch: giaInBatchValore ?? "tutti",
+                inbatch: nascondiGiaInBatch ? "no" : "tutti",
               }}
               ordinaAttuale={ordina}
               direzioneAttuale={direzione ?? "asc"}

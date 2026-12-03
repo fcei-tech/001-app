@@ -46,6 +46,7 @@ import { EliminaSkuMultipli } from "@/components/magazzino/elimina-sku-multipli"
 import { AssegnaTagSelezione } from "@/components/tag/assegna-tag-dialog";
 import type { TagBreve } from "@/db/tag-queries";
 import { leggiTagParam, scriviTagParam } from "@/lib/tag-filtro";
+import { contaElencoSku } from "@/lib/elenco-sku";
 import { applicaOrdine, spostaColonna, useOrdineColonne } from "@/lib/ordine-colonne";
 import { coloreCanale } from "@/lib/colori-canali";
 import { campiMancanti, ETICHETTA_CAMPO_MANCANTE, spiegazioneCampoMancante } from "@/lib/campi-mancanti-pubblicazione";
@@ -554,10 +555,8 @@ export type FiltriIniziali = {
   mancanti: string;
   // Tag scelti come filtro: id separati da virgola ("" = nessuno).
   tag: string;
-  // Filtri "non ha" (escludono solo chi ha quel tag / proprietario / deposito).
+  // Filtro "Senza il tag" (id separati da virgola).
   notag: string;
-  noproprieta: string;
-  nodeposito: string;
 };
 
 export function VistaMagazzino({
@@ -845,8 +844,6 @@ export function VistaMagazzino({
     if (f.mancanti === "si") params.set("mancanti", "si");
     if (f.tag) params.set("tag", f.tag);
     if (f.notag) params.set("notag", f.notag);
-    if (f.noproprieta !== "tutti") params.set("noproprieta", f.noproprieta);
-    if (f.nodeposito !== "tutti") params.set("nodeposito", f.nodeposito);
     if (!azzeraOrdinamento) {
       const ordinaFinale = ordinaOverride ?? ordinaAttuale;
       const direzioneFinale = ordinaOverride ? (direzioneOverride ?? "asc") : direzioneAttuale;
@@ -865,7 +862,7 @@ export function VistaMagazzino({
   // "Azzera tutto" toglie tutti i filtri (ricerca compresa); l'ordinamento ha
   // la sua voce "Togli l'ordinamento" nel menu Ordina.
   function azzeraFiltri() {
-    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "", noproprieta: "tutti", nodeposito: "tutti" };
+    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "" };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
   }
@@ -1034,6 +1031,8 @@ export function VistaMagazzino({
 
   const nomeDi = (elenco: { id: number; nome: string }[], id: string) => elenco.find((x) => String(x.id) === id)?.nome ?? id;
   const chips: ChipFiltro[] = [];
+  const nElencoSku = contaElencoSku(filtri.q);
+  if (nElencoSku > 0) chips.push({ id: "elenco-sku", etichetta: "Elenco sku", valore: `${nElencoSku} codici`, rimuovi: () => cambia({ q: "" }) });
   if (filtri.tipo !== "tutti") chips.push({ id: "tipo", etichetta: "Tipo", valore: nomeDi(tipi, filtri.tipo), rimuovi: () => cambia({ tipo: "tutti" }) });
   if (filtri.condizione !== "tutti") chips.push({ id: "condizione", etichetta: "Condizione", valore: filtri.condizione, rimuovi: () => cambia({ condizione: "tutti" }) });
   if (filtri.proprieta !== "tutti") chips.push({ id: "proprieta", etichetta: "Proprietario", valore: nomeDi(proprietari, filtri.proprieta), rimuovi: () => cambia({ proprieta: "tutti" }) });
@@ -1043,13 +1042,11 @@ export function VistaMagazzino({
   if (filtri.senzafoto === "si") chips.push({ id: "senzafoto", etichetta: "Foto", valore: "Senza foto", rimuovi: () => cambia({ senzafoto: "no" }) });
   if (filtri.mancanti === "si") chips.push({ id: "mancanti", etichetta: "Dati mancanti", valore: "Sì", rimuovi: () => cambia({ mancanti: "no" }) });
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.tag).includes(x.id))) {
-    chips.push({ id: `tag-${t.id}`, etichetta: "Tag", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
+    chips.push({ id: `tag-${t.id}`, etichetta: "Solo con", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
   }
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.notag).includes(x.id))) {
-    chips.push({ id: `notag-${t.id}`, etichetta: "Non ha il tag", valore: t.nome, rimuovi: () => cambia({ notag: scriviTagParam(leggiTagParam(filtri.notag).filter((x) => x !== t.id)) }) });
+    chips.push({ id: `notag-${t.id}`, etichetta: "Senza", valore: t.nome, rimuovi: () => cambia({ notag: scriviTagParam(leggiTagParam(filtri.notag).filter((x) => x !== t.id)) }) });
   }
-  if (filtri.noproprieta !== "tutti") chips.push({ id: "noproprieta", etichetta: "Non del proprietario", valore: nomeDi(proprietari, filtri.noproprieta), rimuovi: () => cambia({ noproprieta: "tutti" }) });
-  if (filtri.nodeposito !== "tutti") chips.push({ id: "nodeposito", etichetta: "Non nel deposito", valore: nomeDi(ubicazioni, filtri.nodeposito), rimuovi: () => cambia({ nodeposito: "tutti" }) });
 
   return (
     <>
@@ -1057,7 +1054,7 @@ export function VistaMagazzino({
         ricerca={filtri.q}
         onRicerca={(v) => setFiltri((f) => ({ ...f, q: v }))}
         onInvio={() => applicaFiltri(filtri)}
-        segnaposto="Cerca artista, opera, sku o tag..."
+        segnaposto="Cerca artista, opera, sku o tag... oppure incolla un elenco di sku"
         chips={chips}
         onAzzera={azzeraFiltri}
         strumenti={
@@ -1147,10 +1144,10 @@ export function VistaMagazzino({
           </>
         }
       >
-        <CampoFiltro etichetta="Tag">
+        <CampoFiltro etichetta="Solo con il tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.tag)} onChange={(ids) => cambia({ tag: scriviTagParam(ids) })} />
         </CampoFiltro>
-        <CampoFiltro etichetta="Non ha il tag">
+        <CampoFiltro etichetta="Senza il tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.notag)} onChange={(ids) => cambia({ notag: scriviTagParam(ids) })} />
         </CampoFiltro>
         <CampoFiltro etichetta="Tipo">
@@ -1180,29 +1177,11 @@ export function VistaMagazzino({
             </SelectContent>
           </Select>
         </CampoFiltro>
-        <CampoFiltro etichetta="Non del proprietario">
-          <Select value={filtri.noproprieta} onValueChange={(v) => cambia({ noproprieta: v })}>
-            <SelectTrigger aria-label="Non del proprietario"><SelectValue placeholder="Nessuno" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="tutti">Nessuno</SelectItem>
-              {proprietari.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </CampoFiltro>
         <CampoFiltro etichetta="Deposito">
           <Select value={filtri.deposito} onValueChange={(v) => cambia({ deposito: v })}>
             <SelectTrigger aria-label="Deposito"><SelectValue placeholder="Tutti" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="tutti">Tutti</SelectItem>
-              {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </CampoFiltro>
-        <CampoFiltro etichetta="Non nel deposito">
-          <Select value={filtri.nodeposito} onValueChange={(v) => cambia({ nodeposito: v })}>
-            <SelectTrigger aria-label="Non nel deposito"><SelectValue placeholder="Nessuno" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="tutti">Nessuno</SelectItem>
               {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
             </SelectContent>
           </Select>

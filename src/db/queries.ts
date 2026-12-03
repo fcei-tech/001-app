@@ -17,6 +17,7 @@ import {
 import { getRegolePrezzi } from "./impostazioni-app-queries";
 import { getCampiPersonalizzati } from "./campi-personalizzati-queries";
 import { leggiValori, type ValoriCampi } from "@/lib/campi-personalizzati";
+import { leggiElencoSku } from "@/lib/elenco-sku";
 import { CAUSALE_CORREZIONE, type GiacenzaRiga } from "@/lib/giacenza";
 
 export type RigaMagazzino = {
@@ -116,11 +117,9 @@ export type FiltriMagazzino = {
   proprietarioId?: number;
   // id del deposito (ubicazione): solo sku con almeno 1 pezzo li' dentro.
   ubicazioneId?: number;
-  // Filtri "non ha" (Release filtri): escludono solo chi ha QUEL tag/proprietario/deposito,
-  // anche se lo sku ha altri tag. Tag: basta averne uno fra quelli scelti per essere escluso.
+  // Filtro "Senza il tag": esclude solo chi ha QUEL tag, anche se lo sku ha altri tag.
+  // Basta averne uno fra quelli scelti per essere escluso.
   escludiTagIds?: number[];
-  escludiProprietarioId?: number;
-  escludiUbicazioneId?: number;
   // Solo picker: "si" = solo sku gia' presenti in un batch di questo canale (qualunque stato),
   // "no" = solo sku che non sono in nessun batch di questo canale.
   giaInBatch?: { valore: "si" | "no"; canaleId: number };
@@ -287,7 +286,11 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
   const sogliaCatawiki = (await getRegolePrezzi()).sogliaMinimaCatawiki;
   const condizioniWhere = [];
 
-  if (filtri.ricerca?.trim()) {
+  // Elenco di sku incollato (anche sporco: nomi di foto, link, ecc.): si cerca solo per codice.
+  const elencoSku = leggiElencoSku(filtri.ricerca);
+  if (elencoSku) {
+    condizioniWhere.push(sql`upper(${sku.skuCode}) in (${sql.join(elencoSku.map((c) => sql`${c}`), sql`, `)})`);
+  } else if (filtri.ricerca?.trim()) {
     condizioniWhere.push(
       or(
         ilike(sku.artista, `%${filtri.ricerca}%`),
@@ -333,29 +336,6 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
           .select({ uno: sql`1` })
           .from(movimentiMagazzino)
           .where(and(eq(movimentiMagazzino.skuId, sku.id), eq(movimentiMagazzino.proprietarioId, filtri.proprietarioId!)))
-      )
-    );
-  }
-  if (filtri.escludiProprietarioId) {
-    condizioniWhere.push(
-      notExists(
-        db
-          .select({ uno: sql`1` })
-          .from(movimentiMagazzino)
-          .where(and(eq(movimentiMagazzino.skuId, sku.id), eq(movimentiMagazzino.proprietarioId, filtri.escludiProprietarioId!)))
-      )
-    );
-  }
-  if (filtri.escludiUbicazioneId) {
-    // "Non nel deposito": nessun pezzo li' dentro (saldo <= 0 o nessun movimento).
-    condizioniWhere.push(
-      notExists(
-        db
-          .select({ uno: sql`1` })
-          .from(movimentiMagazzino)
-          .where(and(eq(movimentiMagazzino.skuId, sku.id), eq(movimentiMagazzino.ubicazioneId, filtri.escludiUbicazioneId!)))
-          .groupBy(movimentiMagazzino.skuId)
-          .having(sql`sum(${movimentiMagazzino.quantitaDelta}) > 0`)
       )
     );
   }

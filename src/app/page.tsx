@@ -41,10 +41,8 @@ type SearchParams = {
   mancanti?: string;
   // Filtro per tag: id separati da virgola (lo sku deve averli tutti).
   tag?: string;
-  // Filtri "non ha": tag (id separati da virgola), proprietario, deposito.
+  // Filtro "Senza il tag": id separati da virgola.
   notag?: string;
-  noproprieta?: string;
-  nodeposito?: string;
 };
 
 export const dynamic = "force-dynamic";
@@ -63,17 +61,15 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const soloDatiMancanti = sp.mancanti === "si";
   const tagIds = leggiTagParam(sp.tag);
   const escludiTagIds = leggiTagParam(sp.notag);
-  const escludiProprietarioId = sp.noproprieta && Number.isInteger(Number(sp.noproprieta)) && Number(sp.noproprieta) > 0 ? Number(sp.noproprieta) : undefined;
-  const escludiUbicazioneId = sp.nodeposito && Number.isInteger(Number(sp.nodeposito)) && Number(sp.nodeposito) > 0 ? Number(sp.nodeposito) : undefined;
   const ordina = sp.ordina && ((COLONNE_ORDINABILI as string[]).includes(sp.ordina) || /^cp_\d+$/.test(sp.ordina)) ? (sp.ordina as ColonnaOrdinabile) : undefined;
   const direzione = sp.direzione === "desc" ? "desc" : sp.direzione === "asc" ? "asc" : undefined;
 
-  const filtriAttivi = Boolean(q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || escludiProprietarioId || escludiUbicazioneId);
+  const filtriAttivi = Boolean(q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0);
 
   const regolePrezzi = await getRegolePrezzi();
   const campiPersonalizzati = await getCampiPersonalizzati();
   const [righe, tipi, proprietari, ubicazioni, canaliStatici, tagDisponibili, prossimoLibero, blocchiCodici, righeTutte] = await Promise.all([
-    getMagazzino({ ricerca: q, tagIds, escludiTagIds, escludiProprietarioId, escludiUbicazioneId, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, senzaFoto, soloDatiMancanti, ordina, direzione }),
+    getMagazzino({ ricerca: q, tagIds, escludiTagIds, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, senzaFoto, soloDatiMancanti, ordina, direzione }),
     getTipiOggetto(),
     getProprietariAttivi(),
     getUbicazioniAttive(),
@@ -138,8 +134,6 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
             mancanti: soloDatiMancanti ? "si" : "no",
             tag: tagIds.join(","),
             notag: escludiTagIds.join(","),
-            noproprieta: escludiProprietarioId ? String(escludiProprietarioId) : "tutti",
-            nodeposito: escludiUbicazioneId ? String(escludiUbicazioneId) : "tutti",
           }}
           ordinaAttuale={ordina}
           direzioneAttuale={direzione ?? "asc"}

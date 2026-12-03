@@ -18,10 +18,11 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FiltroTag } from "@/components/tag/filtro-tag";
-import { BarraFiltri, CampoFiltro, type ChipFiltro } from "@/components/filtri/barra-filtri";
+import { BarraFiltri, CampoFiltro, Scorciatoia, type ChipFiltro } from "@/components/filtri/barra-filtri";
 import { AssegnaTagSelezione } from "@/components/tag/assegna-tag-dialog";
 import type { TagBreve } from "@/db/tag-queries";
 import { leggiTagParam, scriviTagParam } from "@/lib/tag-filtro";
+import { contaElencoSku } from "@/lib/elenco-sku";
 import { TableEmpty } from "@/components/ui/table-empty";
 import { Columns3, ArrowUp, ArrowDown, ArrowUpDown, TriangleAlert, RotateCcw, ChevronUp, ChevronDown } from "lucide-react";
 import type { RigaMagazzino, ColonnaOrdinabile } from "@/db/queries";
@@ -267,12 +268,10 @@ export type FiltriPickerIniziali = {
   quantitaMax: string;
   // Tag scelti come filtro: id separati da virgola ("" = nessuno).
   tag: string;
-  // Filtri "non ha" (escludono solo chi ha quel tag / proprietario / deposito) e deposito.
+  // "Senza il tag" (id separati da virgola) e deposito.
   notag: string;
-  noproprieta: string;
   deposito: string;
-  nodeposito: string;
-  // "Gia' in un batch di questo portale": tutti / si / no.
+  // "no" = nascondi gli sku gia' presenti in un batch di questo portale; "tutti" = non nascondere.
   inbatch: string;
 };
 
@@ -282,6 +281,7 @@ export function SelettoreLottiBatch({
   tipi,
   proprietari,
   ubicazioni,
+  nomeCanale,
   batchId,
   canaleId,
   basePath,
@@ -294,6 +294,7 @@ export function SelettoreLottiBatch({
   tipi: { id: number; nome: string }[];
   proprietari: { id: number; nome: string }[];
   ubicazioni: { id: number; nome: string }[];
+  nomeCanale: string;
   batchId: number;
   canaleId: number;
   // Percorso base della pagina batch corrente (es. /pubblicazione/3/12) - i
@@ -383,9 +384,7 @@ export function SelettoreLottiBatch({
     if (f.quantitaMax) params.set("quantitaMax", f.quantitaMax);
     if (f.tag) params.set("tag", f.tag);
     if (f.notag) params.set("notag", f.notag);
-    if (f.noproprieta !== "tutti") params.set("noproprieta", f.noproprieta);
     if (f.deposito !== "tutti") params.set("deposito", f.deposito);
-    if (f.nodeposito !== "tutti") params.set("nodeposito", f.nodeposito);
     if (f.inbatch !== "tutti") params.set("inbatch", f.inbatch);
     if (!azzeraOrdinamento) {
       const ordinaFinale = ordinaOverride ?? ordinaAttuale;
@@ -410,7 +409,7 @@ export function SelettoreLottiBatch({
       q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", confoto: "no",
       prezzoEbayMin: "", prezzoEbayMax: "", prezzoCatawikiMin: "", prezzoCatawikiMax: "",
       riservaCatawikiMin: "", riservaCatawikiMax: "", quantitaMin: "", quantitaMax: "", tag: "",
-      notag: "", noproprieta: "tutti", deposito: "tutti", nodeposito: "tutti", inbatch: "tutti",
+      notag: "", deposito: "tutti", inbatch: "tutti",
     };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
@@ -432,20 +431,20 @@ export function SelettoreLottiBatch({
 
   const nomeDi = (elenco: { id: number; nome: string }[], id: string) => elenco.find((x) => String(x.id) === id)?.nome ?? id;
   const chips: ChipFiltro[] = [];
+  const nElencoSku = contaElencoSku(filtri.q);
+  if (nElencoSku > 0) chips.push({ id: "elenco-sku", etichetta: "Elenco sku", valore: `${nElencoSku} codici`, rimuovi: () => cambia({ q: "" }) });
   if (filtri.tipo !== "tutti") chips.push({ id: "tipo", etichetta: "Tipo", valore: nomeDi(tipi, filtri.tipo), rimuovi: () => cambia({ tipo: "tutti" }) });
   if (filtri.condizione !== "tutti") chips.push({ id: "condizione", etichetta: "Condizione", valore: filtri.condizione, rimuovi: () => cambia({ condizione: "tutti" }) });
   if (filtri.proprieta !== "tutti") chips.push({ id: "proprieta", etichetta: "Proprietario", valore: nomeDi(proprietari, filtri.proprieta), rimuovi: () => cambia({ proprieta: "tutti" }) });
   if (filtri.confoto === "si") chips.push({ id: "confoto", etichetta: "Foto", valore: "Solo con foto salvate", rimuovi: () => cambia({ confoto: "no" }) });
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.tag).includes(x.id))) {
-    chips.push({ id: `tag-${t.id}`, etichetta: "Tag", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
+    chips.push({ id: `tag-${t.id}`, etichetta: "Solo con", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
   }
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.notag).includes(x.id))) {
-    chips.push({ id: `notag-${t.id}`, etichetta: "Non ha il tag", valore: t.nome, rimuovi: () => cambia({ notag: scriviTagParam(leggiTagParam(filtri.notag).filter((x) => x !== t.id)) }) });
+    chips.push({ id: `notag-${t.id}`, etichetta: "Senza", valore: t.nome, rimuovi: () => cambia({ notag: scriviTagParam(leggiTagParam(filtri.notag).filter((x) => x !== t.id)) }) });
   }
-  if (filtri.noproprieta !== "tutti") chips.push({ id: "noproprieta", etichetta: "Non del proprietario", valore: nomeDi(proprietari, filtri.noproprieta), rimuovi: () => cambia({ noproprieta: "tutti" }) });
   if (filtri.deposito !== "tutti") chips.push({ id: "deposito", etichetta: "Deposito", valore: nomeDi(ubicazioni, filtri.deposito), rimuovi: () => cambia({ deposito: "tutti" }) });
-  if (filtri.nodeposito !== "tutti") chips.push({ id: "nodeposito", etichetta: "Non nel deposito", valore: nomeDi(ubicazioni, filtri.nodeposito), rimuovi: () => cambia({ nodeposito: "tutti" }) });
-  if (filtri.inbatch !== "tutti") chips.push({ id: "inbatch", etichetta: "Già in un batch", valore: filtri.inbatch === "si" ? "Sì" : "No", rimuovi: () => cambia({ inbatch: "tutti" }) });
+  if (filtri.inbatch === "no") chips.push({ id: "inbatch", etichetta: "Nascosti", valore: `già in un batch ${nomeCanale}`, rimuovi: () => cambia({ inbatch: "tutti" }) });
   const range = (id: string, etichetta: string, a: "prezzoEbayMin" | "prezzoCatawikiMin" | "riservaCatawikiMin" | "quantitaMin", b: "prezzoEbayMax" | "prezzoCatawikiMax" | "riservaCatawikiMax" | "quantitaMax") => {
     if (filtri[a] || filtri[b]) chips.push({ id, etichetta, valore: `${filtri[a] || "…"} – ${filtri[b] || "…"}`, rimuovi: () => cambia({ [a]: "", [b]: "" }) });
   };
@@ -461,9 +460,18 @@ export function SelettoreLottiBatch({
         ricerca={filtri.q}
         onRicerca={(v) => setFiltri((f) => ({ ...f, q: v }))}
         onInvio={() => applicaFiltri(filtri)}
-        segnaposto="Cerca artista, opera, sku o tag..."
+        segnaposto="Cerca artista, opera, sku o tag... oppure incolla un elenco di sku"
         chips={chips}
         onAzzera={azzeraFiltri}
+        veloci={
+          <Scorciatoia
+            attiva={filtri.inbatch === "no"}
+            onClick={() => cambia({ inbatch: filtri.inbatch === "no" ? "tutti" : "no" })}
+            titolo={`Nasconde gli sku che sono già dentro un altro batch ${nomeCanale} (in bozza, pronto o inviato)`}
+          >
+            Nascondi già in un batch {nomeCanale}
+          </Scorciatoia>
+        }
         strumenti={
           <>
             <DropdownMenu>
@@ -537,21 +545,11 @@ export function SelettoreLottiBatch({
           </>
         }
       >
-        <CampoFiltro etichetta="Tag">
+        <CampoFiltro etichetta="Solo con il tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.tag)} onChange={(ids) => cambia({ tag: scriviTagParam(ids) })} />
         </CampoFiltro>
-        <CampoFiltro etichetta="Non ha il tag">
+        <CampoFiltro etichetta="Senza il tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.notag)} onChange={(ids) => cambia({ notag: scriviTagParam(ids) })} />
-        </CampoFiltro>
-        <CampoFiltro etichetta="Già in un batch di questo portale">
-          <Select value={filtri.inbatch} onValueChange={(v) => cambia({ inbatch: v })}>
-            <SelectTrigger aria-label="Già in un batch"><SelectValue placeholder="Tutti" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="tutti">Tutti</SelectItem>
-              <SelectItem value="si">Sì</SelectItem>
-              <SelectItem value="no">No</SelectItem>
-            </SelectContent>
-          </Select>
         </CampoFiltro>
         <CampoFiltro etichetta="Tipo">
           <Select value={filtri.tipo} onValueChange={(v) => cambia({ tipo: v })}>
@@ -580,29 +578,11 @@ export function SelettoreLottiBatch({
             </SelectContent>
           </Select>
         </CampoFiltro>
-        <CampoFiltro etichetta="Non del proprietario">
-          <Select value={filtri.noproprieta} onValueChange={(v) => cambia({ noproprieta: v })}>
-            <SelectTrigger aria-label="Non del proprietario"><SelectValue placeholder="Nessuno" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="tutti">Nessuno</SelectItem>
-              {proprietari.map((p) => <SelectItem key={p.id} value={String(p.id)}>{p.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </CampoFiltro>
         <CampoFiltro etichetta="Deposito">
           <Select value={filtri.deposito} onValueChange={(v) => cambia({ deposito: v })}>
             <SelectTrigger aria-label="Deposito"><SelectValue placeholder="Tutti" /></SelectTrigger>
             <SelectContent>
               <SelectItem value="tutti">Tutti</SelectItem>
-              {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </CampoFiltro>
-        <CampoFiltro etichetta="Non nel deposito">
-          <Select value={filtri.nodeposito} onValueChange={(v) => cambia({ nodeposito: v })}>
-            <SelectTrigger aria-label="Non nel deposito"><SelectValue placeholder="Nessuno" /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value="tutti">Nessuno</SelectItem>
               {ubicazioni.map((u) => <SelectItem key={u.id} value={String(u.id)}>{u.nome}</SelectItem>)}
             </SelectContent>
           </Select>
