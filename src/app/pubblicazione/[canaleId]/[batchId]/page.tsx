@@ -115,6 +115,8 @@ type SearchParams = {
   notag?: string;
   deposito?: string;
   inbatch?: string;
+  // "Almeno N pezzi liberi" (Disponibile - Impegnato) del picker.
+  liberi?: string;
   // Ordinamento della tabella "Lotti nel batch" (clic sul titolo della colonna).
   ordinaLotti?: string;
   dirLotti?: string;
@@ -177,7 +179,8 @@ function TitoloLotti({
 function numeroParam(v: string | undefined): number | undefined {
   if (!v) return undefined;
   const n = Number(v);
-  return Number.isFinite(n) ? n : undefined;
+  // Solo interi >= 0: un decimale (es. 0,01 su quantita', colonna intera) mandava in errore la query.
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
 }
 
 export default async function BatchPubblicazionePage({
@@ -358,8 +361,9 @@ export default async function BatchPubblicazionePage({
   const escludiTagIds = leggiTagParam(sp.notag);
   const ubicazioneId = sp.deposito && Number.isInteger(Number(sp.deposito)) && Number(sp.deposito) > 0 ? Number(sp.deposito) : undefined;
   const nascondiGiaInBatch = sp.inbatch === "no";
+  const pezziLiberiMin = sp.liberi && Number.isInteger(Number(sp.liberi)) && Number(sp.liberi) > 0 ? Number(sp.liberi) : undefined;
   const filtriAttiviPicker = Boolean(
-    escludiTagIds.length > 0 || ubicazioneId || nascondiGiaInBatch ||
+    escludiTagIds.length > 0 || ubicazioneId || nascondiGiaInBatch || pezziLiberiMin != null ||
     sp.q || tipoId || condizione || proprietarioId || conFoto ||
     prezzoEbayMin != null || prezzoEbayMax != null ||
     prezzoCatawikiMin != null || prezzoCatawikiMax != null ||
@@ -377,7 +381,7 @@ export default async function BatchPubblicazionePage({
         // comportamento precedente.
         getSkuSelezionabiliPerBatch(
           {
-            ricerca: sp.q, tagIds, escludiTagIds, ubicazioneId,
+            ricerca: sp.q, tagIds, escludiTagIds, ubicazioneId, pezziLiberiMin,
             giaInBatch: nascondiGiaInBatch ? { valore: "no", canaleId: batch.canaleId } : undefined,
             tipoId, condizione, proprietarioId, conFoto, ordina, direzione,
             prezzoEbayMin, prezzoEbayMax, prezzoCatawikiMin, prezzoCatawikiMax,
@@ -596,6 +600,7 @@ export default async function BatchPubblicazionePage({
                 notag: escludiTagIds.join(","),
                 deposito: ubicazioneId ? String(ubicazioneId) : "tutti",
                 inbatch: nascondiGiaInBatch ? "no" : "tutti",
+                liberi: pezziLiberiMin ? String(pezziLiberiMin) : "",
               }}
               ordinaAttuale={ordina}
               direzioneAttuale={direzione ?? "asc"}

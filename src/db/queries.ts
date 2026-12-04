@@ -503,7 +503,10 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
 // scelta dell'utente li', sono sempre forzati (vedi
 // getSkuSelezionabiliPerBatch sotto), quindi non ha senso lasciarli
 // nell'interfaccia pubblica di questa funzione.
-export type FiltriPickerPubblicazione = Omit<FiltriMagazzino, "bloccato" | "disponibilita">;
+export type FiltriPickerPubblicazione = Omit<FiltriMagazzino, "bloccato" | "disponibilita"> & {
+  // Solo gli sku con almeno N pezzi LIBERI (Disponibile - Impegnato >= N), es. 2 per un batch Bidspirit.
+  pezziLiberiMin?: number;
+};
 
 // Vista Pubblicazione (picker lotti da aggiungere a un batch, 2026-09-23
 // sera) - riusa getMagazzino con tre esclusioni SEMPRE attive, mai
@@ -545,10 +548,12 @@ export async function getSkuSelezionabiliPerBatch(
   // applicare il filtro li'.
   soloDisponibileReale = false
 ): Promise<RigaMagazzino[]> {
-  const righe = await getMagazzino({ ...filtri, bloccato: "no", disponibilita: "disponibile" });
-  const senzaIgnora = righe.filter((r) => r.skuCode !== "IGNORA");
-  if (!soloDisponibileReale) return senzaIgnora;
-  return senzaIgnora.filter((r) => r.quantitaDisponibile - r.impegnato > 0);
+  const { pezziLiberiMin, ...filtriMagazzino } = filtri;
+  const righe = await getMagazzino({ ...filtriMagazzino, bloccato: "no", disponibilita: "disponibile" });
+  let risultato = righe.filter((r) => r.skuCode !== "IGNORA");
+  if (soloDisponibileReale) risultato = risultato.filter((r) => r.quantitaDisponibile - r.impegnato > 0);
+  if (pezziLiberiMin != null) risultato = risultato.filter((r) => r.quantitaDisponibile - r.impegnato >= pezziLiberiMin);
+  return risultato;
 }
 
 export async function contaSku(): Promise<number> {

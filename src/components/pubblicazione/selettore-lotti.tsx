@@ -62,14 +62,18 @@ type ColonnaId =
   | "prezzoBidspirit"
   | "riservaBidspirit"
   | "tag"
-  | "note";
+  | "note"
+  | "disponibile"
+  | "impegnato"
+  | "libero";
 
 type DefinizioneColonna = {
   id: ColonnaId;
   etichetta: string;
   defaultVisibile: boolean;
   allineaDestra?: boolean;
-  chiaveOrdinamento: ColonnaOrdinabile;
+  // Assente = colonna calcolata non ordinabile (es. "Libero").
+  chiaveOrdinamento?: ColonnaOrdinabile;
   render: (r: RigaMagazzino) => React.ReactNode;
 };
 
@@ -82,10 +86,9 @@ function condizioneVariant(c: string) {
   return "warning" as const;
 }
 
-// Colonne opzionali del picker. Disponibile/impegnato NON sono qui dentro:
-// sono sempre mostrate, fisse, perche' sono il motivo stesso per cui questo
-// modulo esiste (segnalazione impegnato, mai un filtro opzionale - vedi
-// avviso_gia_pubblicato_non_blocco confermato in sessione precedente).
+// Colonne del picker. "Libero" (Disponibile − Impegnato) e' l'unico numero di
+// scorta mostrato di default; Disponibile e Impegnato restano disponibili dal
+// menu Colonne (spostabili) per chi vuole il dettaglio. Avviso, mai un blocco.
 const COLONNE: DefinizioneColonna[] = [
   { id: "artista", etichetta: "Artista", defaultVisibile: true, chiaveOrdinamento: "artista", render: (r) => r.artista },
   { id: "opera", etichetta: "Opera", defaultVisibile: true, chiaveOrdinamento: "opera", render: (r) => r.opera },
@@ -110,6 +113,43 @@ const COLONNE: DefinizioneColonna[] = [
   { id: "riservaBidspirit", etichetta: "Riserva Bidspirit", defaultVisibile: false, allineaDestra: true, chiaveOrdinamento: "riservaBidspirit", render: (r) => formatEuro(r.riservaBidspirit) },
   { id: "tag", etichetta: "Tag", defaultVisibile: true, chiaveOrdinamento: "tag", render: (r) => r.tag || "—" },
   { id: "note", etichetta: "Note", defaultVisibile: false, chiaveOrdinamento: "note", render: (r) => r.note || "—" },
+  { id: "disponibile", etichetta: "Disponibile", defaultVisibile: false, allineaDestra: true, chiaveOrdinamento: "disponibile", render: (r) => r.quantitaDisponibile },
+  {
+    id: "impegnato", etichetta: "Impegnato", defaultVisibile: false, allineaDestra: true, chiaveOrdinamento: "impegnato",
+    render: (r) => {
+      const disponibileReale = r.quantitaDisponibile - r.impegnato;
+      return r.impegnato > 0 ? (
+        <span
+          className={`inline-flex items-center gap-1 ${disponibileReale <= 0 ? "font-medium text-warning" : "text-muted-foreground"}`}
+          title={
+            disponibileReale <= 0
+              ? "Già impegnato per intero su un altro batch confermato (canale esclusivo) - selezionabile comunque, verifica prima di confermare."
+              : "Parzialmente impegnato su un altro batch confermato (canale esclusivo)."
+          }
+        >
+          {disponibileReale <= 0 && <TriangleAlert className="size-3.5" />}
+          {r.impegnato}
+        </span>
+      ) : (
+        <span className="text-muted-foreground">0</span>
+      );
+    },
+  },
+  {
+    id: "libero", etichetta: "Libero", defaultVisibile: true, allineaDestra: true,
+    render: (r) => {
+      const libero = r.quantitaDisponibile - r.impegnato;
+      return (
+        <span
+          className={`inline-flex items-center gap-1 font-semibold ${libero <= 0 ? "text-warning" : ""}`}
+          title={`Disponibile ${r.quantitaDisponibile} − Impegnato ${r.impegnato} (batch Pronto/Inviato su canali esclusivi)${libero <= 0 ? " - già impegnato per intero: selezionabile comunque, verifica prima di confermare." : ""}`}
+        >
+          {libero <= 0 && <TriangleAlert className="size-3.5" />}
+          {libero}
+        </span>
+      );
+    },
+  },
 ];
 
 function colonneDiDefault(): Record<ColonnaId, boolean> {
@@ -147,35 +187,6 @@ function scriviColonneSalvate(next: Record<ColonnaId, boolean>) {
 function sottoscriviColonne(listener: () => void) {
   colonneListeners.add(listener);
   return () => colonneListeners.delete(listener);
-}
-
-// Colonna "Disponibile": si accende e si spegne dal menu Colonne (di default accesa). Vale solo per la
-// tabella a schermo: non finisce mai nei PDF ne' nei CSV.
-const CHIAVE_DISPONIBILE = "posterclub.pubblicazione.selettoreLotti.mostraDisponibile.v1";
-let disponibileCache: boolean | null = null;
-const disponibileListeners = new Set<() => void>();
-function leggiMostraDisponibile(): boolean {
-  if (disponibileCache !== null) return disponibileCache;
-  if (typeof window === "undefined") return true;
-  try {
-    disponibileCache = window.localStorage.getItem(CHIAVE_DISPONIBILE) !== "no";
-  } catch {
-    disponibileCache = true;
-  }
-  return disponibileCache;
-}
-function scriviMostraDisponibile(v: boolean) {
-  disponibileCache = v;
-  try {
-    window.localStorage.setItem(CHIAVE_DISPONIBILE, v ? "si" : "no");
-  } catch {
-    // preferenza non salvata - non blocca l'uso
-  }
-  disponibileListeners.forEach((l) => l());
-}
-function sottoscriviMostraDisponibile(listener: () => void) {
-  disponibileListeners.add(listener);
-  return () => disponibileListeners.delete(listener);
 }
 
 function IntestazioneOrdinabile({
@@ -221,6 +232,11 @@ function IntestazioneOrdinabile({
 // quantita' disponibile), estratte qui per non ripetere 4 volte lo stesso
 // JSX. Stringhe libere (non controllate oltre type="number" nativo): "" =
 // nessun limite, min e max sono indipendenti fra loro.
+// Solo numeri interi (niente virgola/punto/segno): prezzi e quantita' si filtrano a euro/pezzi interi.
+function soloCifre(v: string) {
+  return v.replace(/\D/g, "");
+}
+
 function FiltroRange({
   etichetta,
   min,
@@ -238,9 +254,9 @@ function FiltroRange({
     <div className="flex flex-col gap-1">
       <label className="text-xs text-muted-foreground">{etichetta}</label>
       <div className="flex items-center gap-1">
-        <Input type="number" step="0.01" min="0" value={min} onChange={(e) => onMinChange(e.target.value)} placeholder="Min" className="h-8 w-20" />
+        <Input type="text" inputMode="numeric" pattern="[0-9]*" value={min} onChange={(e) => onMinChange(soloCifre(e.target.value))} placeholder="Min" className="h-8 w-20" />
         <span className="text-muted-foreground">–</span>
-        <Input type="number" step="0.01" min="0" value={max} onChange={(e) => onMaxChange(e.target.value)} placeholder="Max" className="h-8 w-20" />
+        <Input type="text" inputMode="numeric" pattern="[0-9]*" value={max} onChange={(e) => onMaxChange(soloCifre(e.target.value))} placeholder="Max" className="h-8 w-20" />
       </div>
     </div>
   );
@@ -273,6 +289,8 @@ export type FiltriPickerIniziali = {
   deposito: string;
   // "no" = nascondi gli sku gia' presenti in un batch di questo portale; "tutti" = non nascondere.
   inbatch: string;
+  // Numero minimo di pezzi liberi (Disponibile - Impegnato); "" = nessun filtro.
+  liberi: string;
 };
 
 export function SelettoreLottiBatch({
@@ -317,9 +335,8 @@ export function SelettoreLottiBatch({
   const { selezionati, gestisciSeleziona, segnalaShift, selezionaTutti } = useSelezioneMultipla<number>(
     righe.map((r) => r.id)
   );
-  const mostraDisponibile = useSyncExternalStore(sottoscriviMostraDisponibile, leggiMostraDisponibile, () => true);
   const colonneScelte = useMemo(() => COLONNE.filter((c) => colonne[c.id]), [colonne]);
-  // Ordine scelto trascinando le intestazioni (solo queste: Sku, Disponibile e Impegnato restano fermi).
+  // Ordine scelto trascinando le intestazioni (solo queste: Sku resta fermo).
   const [ordineSalvato, impostaOrdine] = useOrdineColonne("posterclub.pubblicazione.selettoreLotti.ordineColonne.v1");
   const colonneVisibili = useMemo(() => applicaOrdine(colonneScelte, ordineSalvato, (c) => c.id), [colonneScelte, ordineSalvato]);
   function spostaIntestazione(da: string, a: string) {
@@ -338,7 +355,6 @@ export function SelettoreLottiBatch({
   // picker degli altri canali, non solo quello aperto in questo momento.
   function ripristinaColonne() {
     scriviColonneSalvate(COLONNE_DI_DEFAULT);
-    scriviMostraDisponibile(true);
     impostaOrdine([]);
   }
 
@@ -386,6 +402,7 @@ export function SelettoreLottiBatch({
     if (f.notag) params.set("notag", f.notag);
     if (f.deposito !== "tutti") params.set("deposito", f.deposito);
     if (f.inbatch !== "tutti") params.set("inbatch", f.inbatch);
+    if (f.liberi) params.set("liberi", f.liberi);
     if (!azzeraOrdinamento) {
       const ordinaFinale = ordinaOverride ?? ordinaAttuale;
       const direzioneFinale = ordinaOverride ? (direzioneOverride ?? "asc") : direzioneAttuale;
@@ -409,7 +426,7 @@ export function SelettoreLottiBatch({
       q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", confoto: "no",
       prezzoEbayMin: "", prezzoEbayMax: "", prezzoCatawikiMin: "", prezzoCatawikiMax: "",
       riservaCatawikiMin: "", riservaCatawikiMax: "", quantitaMin: "", quantitaMax: "", tag: "",
-      notag: "", deposito: "tutti", inbatch: "tutti",
+      notag: "", deposito: "tutti", inbatch: "tutti", liberi: "",
     };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
@@ -445,6 +462,7 @@ export function SelettoreLottiBatch({
   }
   if (filtri.deposito !== "tutti") chips.push({ id: "deposito", etichetta: "Deposito", valore: nomeDi(ubicazioni, filtri.deposito), rimuovi: () => cambia({ deposito: "tutti" }) });
   if (filtri.inbatch === "no") chips.push({ id: "inbatch", etichetta: "Nascosti", valore: `già in un batch ${nomeCanale}`, rimuovi: () => cambia({ inbatch: "tutti" }) });
+  if (filtri.liberi) chips.push({ id: "liberi", etichetta: "Pezzi liberi", valore: `almeno ${filtri.liberi}`, rimuovi: () => cambia({ liberi: "" }) });
   const range = (id: string, etichetta: string, a: "prezzoEbayMin" | "prezzoCatawikiMin" | "riservaCatawikiMin" | "quantitaMin", b: "prezzoEbayMax" | "prezzoCatawikiMax" | "riservaCatawikiMax" | "quantitaMax") => {
     if (filtri[a] || filtri[b]) chips.push({ id, etichetta, valore: `${filtri[a] || "…"} – ${filtri[b] || "…"}`, rimuovi: () => cambia({ [a]: "", [b]: "" }) });
   };
@@ -464,6 +482,7 @@ export function SelettoreLottiBatch({
         chips={chips}
         onAzzera={azzeraFiltri}
         veloci={
+          <>
           <Scorciatoia
             attiva={filtri.inbatch === "no"}
             onClick={() => cambia({ inbatch: filtri.inbatch === "no" ? "tutti" : "no" })}
@@ -471,6 +490,14 @@ export function SelettoreLottiBatch({
           >
             Nascondi già in un batch {nomeCanale}
           </Scorciatoia>
+          <Scorciatoia
+            attiva={filtri.liberi === "2"}
+            onClick={() => cambia({ liberi: filtri.liberi === "2" ? "" : "2" })}
+            titolo="Mostra solo gli sku con almeno 2 pezzi liberi a magazzino (Disponibile meno Impegnato su altri batch confermati)"
+          >
+            Almeno 2 pezzi liberi
+          </Scorciatoia>
+          </>
         }
         strumenti={
           <>
@@ -493,13 +520,6 @@ export function SelettoreLottiBatch({
                     {c.etichetta}
                   </DropdownMenuCheckboxItem>
                 ))}
-                <DropdownMenuCheckboxItem
-                  checked={mostraDisponibile}
-                  onCheckedChange={(v) => scriviMostraDisponibile(v === true)}
-                  onSelect={(e) => e.preventDefault()}
-                >
-                  Disponibile
-                </DropdownMenuCheckboxItem>
                 {colonneVisibili.length > 1 && (
                   <>
                     <DropdownMenuSeparator />
@@ -685,7 +705,7 @@ export function SelettoreLottiBatch({
                     direzione={direzioneAttuale}
                     onOrdina={gestisciOrdinamento}
                   />
-                  {colonneVisibili.map((c) => (
+                  {colonneVisibili.map((c) => c.chiaveOrdinamento ? (
                     <IntestazioneOrdinabile
                       key={c.id}
                       etichetta={c.etichetta}
@@ -695,30 +715,13 @@ export function SelettoreLottiBatch({
                       allineaDestra={c.allineaDestra}
                       onOrdina={gestisciOrdinamento}
                     />
+                  ) : (
+                    <TableHead key={c.id} className={c.allineaDestra ? "text-right" : ""}>{c.etichetta}</TableHead>
                   ))}
-                  {mostraDisponibile && (
-                    <IntestazioneOrdinabile
-                      etichetta="Disponibile"
-                      chiave="disponibile"
-                      attiva={ordinamentoCorrente === "disponibile"}
-                      direzione={direzioneAttuale}
-                      allineaDestra
-                      onOrdina={gestisciOrdinamento}
-                    />
-                  )}
-                  <IntestazioneOrdinabile
-                    etichetta="Impegnato"
-                    chiave="impegnato"
-                    attiva={ordinamentoCorrente === "impegnato"}
-                    direzione={direzioneAttuale}
-                    allineaDestra
-                    onOrdina={gestisciOrdinamento}
-                  />
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {righe.map((r) => {
-                  const disponibileReale = r.quantitaDisponibile - r.impegnato;
                   return (
                     <TableRow key={r.id}>
                       <TableCell onClickCapture={segnalaShift}>
@@ -730,24 +733,6 @@ export function SelettoreLottiBatch({
                           {c.render(r)}
                         </TableCell>
                       ))}
-                      {mostraDisponibile && <TableCell className="text-right tabular-nums">{r.quantitaDisponibile}</TableCell>}
-                      <TableCell className="text-right tabular-nums">
-                        {r.impegnato > 0 ? (
-                          <span
-                            className={`inline-flex items-center gap-1 ${disponibileReale <= 0 ? "font-medium text-warning" : "text-muted-foreground"}`}
-                            title={
-                              disponibileReale <= 0
-                                ? "Già impegnato per intero su un altro batch confermato (canale esclusivo) - selezionabile comunque, verifica prima di confermare."
-                                : "Parzialmente impegnato su un altro batch confermato (canale esclusivo)."
-                            }
-                          >
-                            {disponibileReale <= 0 && <TriangleAlert className="size-3.5" />}
-                            {r.impegnato}
-                          </span>
-                        ) : (
-                          <span className="text-muted-foreground">0</span>
-                        )}
-                      </TableCell>
                     </TableRow>
                   );
                 })}
