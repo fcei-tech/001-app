@@ -557,6 +557,9 @@ export type FiltriIniziali = {
   tag: string;
   // Filtro "Senza il tag" (id separati da virgola).
   notag: string;
+  // Valore di carico minimo/massimo in euro interi ("" = nessun limite).
+  valoreCaricoMin: string;
+  valoreCaricoMax: string;
 };
 
 export function VistaMagazzino({
@@ -623,12 +626,22 @@ export function VistaMagazzino({
   // La ricerca a testo si applica da sola dopo una breve pausa di scrittura
   // (o subito con Invio); tutti gli altri filtri si applicano al clic.
   const qApplicata = useRef(filtriIniziali.q);
+  const numeriApplicati = useRef(`${filtriIniziali.valoreCaricoMin}|${filtriIniziali.valoreCaricoMax}`);
   useEffect(() => {
     if (filtri.q === qApplicata.current) return;
     const t = setTimeout(() => applicaFiltri(filtri), 450);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filtri.q]);
+
+  // Anche i due numeri del valore di carico si applicano da soli dopo una pausa di scrittura.
+  const chiaveNumeri = `${filtri.valoreCaricoMin}|${filtri.valoreCaricoMax}`;
+  useEffect(() => {
+    if (chiaveNumeri === numeriApplicati.current) return;
+    const t = setTimeout(() => applicaFiltri(filtri), 600);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [chiaveNumeri]);
 
   function cambia(patch: Partial<typeof filtri>) {
     const nuovi = { ...filtri, ...patch };
@@ -832,6 +845,7 @@ export function VistaMagazzino({
     azzeraOrdinamento?: boolean
   ) {
     qApplicata.current = f.q;
+    numeriApplicati.current = `${f.valoreCaricoMin}|${f.valoreCaricoMax}`;
     const params = new URLSearchParams();
     if (f.q) params.set("q", f.q);
     if (f.tipo !== "tutti") params.set("tipo", f.tipo);
@@ -844,6 +858,8 @@ export function VistaMagazzino({
     if (f.mancanti === "si") params.set("mancanti", "si");
     if (f.tag) params.set("tag", f.tag);
     if (f.notag) params.set("notag", f.notag);
+    if (f.valoreCaricoMin) params.set("valoreCaricoMin", f.valoreCaricoMin);
+    if (f.valoreCaricoMax) params.set("valoreCaricoMax", f.valoreCaricoMax);
     if (!azzeraOrdinamento) {
       const ordinaFinale = ordinaOverride ?? ordinaAttuale;
       const direzioneFinale = ordinaOverride ? (direzioneOverride ?? "asc") : direzioneAttuale;
@@ -862,7 +878,7 @@ export function VistaMagazzino({
   // "Azzera tutto" toglie tutti i filtri (ricerca compresa); l'ordinamento ha
   // la sua voce "Togli l'ordinamento" nel menu Ordina.
   function azzeraFiltri() {
-    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "" };
+    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "", valoreCaricoMin: "", valoreCaricoMax: "" };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
   }
@@ -1041,6 +1057,7 @@ export function VistaMagazzino({
   if (filtri.bloccato !== "tutti") chips.push({ id: "bloccato", etichetta: "Bloccato", valore: filtri.bloccato === "si" ? "Sì" : "No", rimuovi: () => cambia({ bloccato: "tutti" }) });
   if (filtri.senzafoto === "si") chips.push({ id: "senzafoto", etichetta: "Foto", valore: "Senza foto", rimuovi: () => cambia({ senzafoto: "no" }) });
   if (filtri.mancanti === "si") chips.push({ id: "mancanti", etichetta: "Dati mancanti", valore: "Sì", rimuovi: () => cambia({ mancanti: "no" }) });
+  if (filtri.valoreCaricoMin || filtri.valoreCaricoMax) chips.push({ id: "valoreCarico", etichetta: "Valore di carico", valore: `${filtri.valoreCaricoMin || "…"} – ${filtri.valoreCaricoMax || "…"}`, rimuovi: () => cambia({ valoreCaricoMin: "", valoreCaricoMax: "" }) });
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.tag).includes(x.id))) {
     chips.push({ id: `tag-${t.id}`, etichetta: "Solo con", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
   }
@@ -1223,6 +1240,29 @@ export function VistaMagazzino({
               <SelectItem value="si">Solo con dati mancanti</SelectItem>
             </SelectContent>
           </Select>
+        </CampoFiltro>
+        <CampoFiltro etichetta="Valore di carico (€)">
+          <div className="flex items-center gap-1">
+            <Input
+              type="text"
+              inputMode="numeric"
+              value={filtri.valoreCaricoMin}
+              onChange={(e) => setFiltri((f) => ({ ...f, valoreCaricoMin: e.target.value.replace(/\D/g, "") }))}
+              placeholder="Min"
+              aria-label="Valore di carico minimo"
+              className="h-8 w-20"
+            />
+            <span className="text-muted-foreground">–</span>
+            <Input
+              type="text"
+              inputMode="numeric"
+              value={filtri.valoreCaricoMax}
+              onChange={(e) => setFiltri((f) => ({ ...f, valoreCaricoMax: e.target.value.replace(/\D/g, "") }))}
+              placeholder="Max"
+              aria-label="Valore di carico massimo"
+              className="h-8 w-20"
+            />
+          </div>
         </CampoFiltro>
       </BarraFiltri>
 

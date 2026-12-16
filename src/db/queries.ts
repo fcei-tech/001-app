@@ -87,6 +87,7 @@ export type ColonnaOrdinabileFissa =
   | "deposito"
   | "disponibile"
   | "impegnato"
+  | "libero"
   | "numeroFoto"
   | "valoreCarico"
   | "prezzoEbay"
@@ -149,6 +150,9 @@ export type FiltriMagazzino = {
   riservaCatawikiMax?: number;
   quantitaMin?: number;
   quantitaMax?: number;
+  // Valore di carico dello sku (2026-12-16): confronto diretto sulla colonna, nessuna divisione; gli sku senza valore escono se il filtro e' attivo.
+  valoreCaricoMin?: number;
+  valoreCaricoMax?: number;
   // "Solo con dati mancanti" (2026-09-29, indicatore Magazzino generale) -
   // vedi campiMancantiCountSql sotto e src/lib/campi-mancanti-pubblicazione.ts
   // per la stessa logica lato client (badge in tabella).
@@ -375,6 +379,8 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
   if (filtri.prezzoCatawikiMax != null) condizioniWhere.push(sql`${sku.prezzoCatawiki} <= ${filtri.prezzoCatawikiMax}`);
   if (filtri.riservaCatawikiMin != null) condizioniWhere.push(sql`${sku.riservaCatawiki} >= ${filtri.riservaCatawikiMin}`);
   if (filtri.riservaCatawikiMax != null) condizioniWhere.push(sql`${sku.riservaCatawiki} <= ${filtri.riservaCatawikiMax}`);
+  if (filtri.valoreCaricoMin != null) condizioniWhere.push(sql`${sku.valoreCarico} >= ${filtri.valoreCaricoMin}`);
+  if (filtri.valoreCaricoMax != null) condizioniWhere.push(sql`${sku.valoreCarico} <= ${filtri.valoreCaricoMax}`);
   if (filtri.soloDatiMancanti) condizioniWhere.push(sql`${campiMancantiCountSql(sogliaCatawiki)} > 0`);
 
   // disponibilita'/quantitaMin/quantitaMax condividono lo stesso HAVING
@@ -405,6 +411,8 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
     deposito: depositiSql(),
     disponibile: quantitaDisponibileSql(),
     impegnato: impegnatoSql(),
+    // Libero = Disponibile - Impegnato (2026-12-16: ordinabile come le altre colonne)
+    libero: sql`${quantitaDisponibileSql()} - ${impegnatoSql()}`,
     numeroFoto: numeroFotoSql(),
     valoreCarico: sku.valoreCarico,
     prezzoEbay: sku.prezzoEbay,

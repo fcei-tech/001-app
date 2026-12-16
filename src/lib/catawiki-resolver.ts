@@ -44,6 +44,11 @@ export type ImpostazioniBatchCatawiki = {
   // qualunque fonte (lotto, sku, automatica) e arrotonda all'euro intero.
   modificatoreRiservaUnita?: "eur" | "percento";
   modificatoreRiservaPercentuale?: number;
+  // Riserva minima (2026-12-16): dal 16 dicembre Catawiki rifiuta le nuove presentazioni con riserva sotto 100 EUR.
+  // Se attiva, una riserva piu' bassa del valore viene alzata a quel valore (dopo il modificatore del batch).
+  // Una riserva assente resta assente. Spenta di default (assente = spenta, i batch vecchi non cambiano).
+  riservaMinimaAttiva?: boolean;
+  riservaMinimaValore?: number;
   messaggioEsperto: string;
 };
 
@@ -72,6 +77,8 @@ export const IMPOSTAZIONI_BATCH_CATAWIKI_DEFAULT: ImpostazioniBatchCatawiki = {
   modificatoreRiservaEur: 0,
   modificatoreRiservaUnita: "eur",
   modificatoreRiservaPercentuale: 0,
+  riservaMinimaAttiva: false,
+  riservaMinimaValore: 100,
   messaggioEsperto: "",
 };
 
@@ -122,6 +129,8 @@ export type RigaCatawikiRisolta = {
   // Da dove arriva la riserva (prima del modificatore in euro del batch):
   // scritta sul lotto, scritta sullo sku, oppure calcolata (stima x 0,5).
   origineRiserva: "lotto" | "sku" | "automatica" | null;
+  // Se la riserva minima l'ha alzata: il valore di prima (null = non alzata).
+  riservaAlzataDa: number | null;
   condizioneCodice: string;
   // Descrizione scritta a mano per questo lotto (null = usa quella generata)
   descrizioneOverride: string | null;
@@ -208,6 +217,7 @@ export function risolviLottoCatawiki(
   // Il modificatore in euro del batch si applica poi sopra, in tutti i casi.
   let riservaFinale: number | null = null;
   let origineRiserva: RigaCatawikiRisolta["origineRiserva"] = null;
+  let riservaAlzataDa: number | null = null;
   if (impostazioni.riservaAttiva && stimaLotto !== null) {
     const riservaOverride = parseNumero(lotto.override?.riserva);
     const riservaSku = parseNumero(lotto.skuRiservaCatawiki);
@@ -221,6 +231,12 @@ export function risolviLottoCatawiki(
     // reale a 0 euro) - floor a vuoto, stessa regola del vecchio Master.
     riservaFinale = conModificatore > 0 ? conModificatore : null;
     if (riservaFinale === null) origineRiserva = null;
+    // Riserva minima: solo se accesa e solo su una riserva che esiste.
+    const minimo = impostazioni.riservaMinimaAttiva ? Number(impostazioni.riservaMinimaValore) : 0;
+    if (riservaFinale !== null && Number.isFinite(minimo) && minimo > 0 && riservaFinale < minimo) {
+      riservaAlzataDa = riservaFinale;
+      riservaFinale = minimo;
+    }
   }
 
   const condizioneCodice = lotto.override?.condizione?.trim() || lotto.skuCondizione;
@@ -233,6 +249,7 @@ export function risolviLottoCatawiki(
     stimaLotto,
     riservaFinale,
     origineRiserva,
+    riservaAlzataDa,
     condizioneCodice,
     descrizioneOverride: lotto.override?.descrizione?.trim() || null,
     errori,

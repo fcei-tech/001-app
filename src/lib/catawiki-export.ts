@@ -183,6 +183,7 @@ export function generaRigaCatawiki(
   const condizioneTesto = CATAWIKI_CONDIZIONE_TESTO[riga.condizioneCodice] ?? "";
 
   const colonne: string[] = new Array(45).fill("");
+  colonne[0] = riga.skuCode; // A: Your Reference Number = SKU (decisione 2026-12-14, test riuscito: l'etichetta compare nel lotto)
   colonne[2] = CATAWIKI_AUCTION_TYPE; // C: Auction Type
   colonne[3] = CATAWIKI_OBJECT_TYPE; // D: Object type
   colonne[4] = CATAWIKI_LANGUAGE; // E: Language

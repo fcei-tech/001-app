@@ -38,6 +38,8 @@ export function ImpostazioniBatchCatawikiForm({
   const [modRiservaPerc, setModRiservaPerc] = useState(String(valoreIniziale.modificatoreRiservaPercentuale ?? 0));
   const [unita, setUnita] = useState<"eur" | "percento">(valoreIniziale.modificatoreRiservaUnita ?? "eur");
   const [messaggio, setMessaggio] = useState(valoreIniziale.messaggioEsperto);
+  const [riservaMinimaAttiva, setRiservaMinimaAttiva] = useState(valoreIniziale.riservaMinimaAttiva === true);
+  const [riservaMinimaValore, setRiservaMinimaValore] = useState(String(valoreIniziale.riservaMinimaValore ?? 100));
   const [pending, startTransition] = useTransition();
   const [salvato, setSalvato] = useState(false);
   const [errore, setErrore] = useState<string | null>(null);
@@ -54,6 +56,8 @@ export function ImpostazioniBatchCatawikiForm({
     fd.set("modificatoreRiservaPercentuale", modRiservaPerc);
     fd.set("modificatoreRiservaUnita", unita);
     fd.set("messaggioEsperto", messaggio);
+    if (riservaMinimaAttiva) fd.set("riservaMinimaAttiva", "on");
+    fd.set("riservaMinimaValore", riservaMinimaValore);
     startTransition(async () => {
       try {
         await aggiornaImpostazioniBatchCatawikiAction(fd);
@@ -92,6 +96,24 @@ export function ImpostazioniBatchCatawikiForm({
           <Checkbox checked={riservaAttiva} onCheckedChange={(v) => setRiservaAttiva(v === true)} disabled={disabilitato} />
           Riserva attiva su tutto il batch
         </label>
+      </div>
+      )}
+
+      {!bidspirit && (
+      <div className="flex flex-wrap items-center gap-3 sm:col-span-2">
+        <label className="flex cursor-pointer items-center gap-2 text-sm">
+          <Checkbox checked={riservaMinimaAttiva} onCheckedChange={(v) => setRiservaMinimaAttiva(v === true)} disabled={disabilitato} />
+          Riserva minima
+        </label>
+        <Input
+          value={riservaMinimaValore}
+          onChange={(e) => setRiservaMinimaValore(e.target.value.replace(/\D/g, ""))}
+          inputMode="numeric"
+          disabled={disabilitato || !riservaMinimaAttiva}
+          aria-label="Riserva minima in euro"
+          className="h-8 w-24"
+        />
+        <span className="text-xs text-muted-foreground">€. Le riserve più basse nel file salgono a questo valore; una riserva vuota resta vuota.</span>
       </div>
       )}
 

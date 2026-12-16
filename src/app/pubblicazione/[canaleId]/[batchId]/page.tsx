@@ -79,7 +79,7 @@ const ETICHETTE_STATO_RIGA: Record<string, { label: string; variant: "secondary"
 // allineata a ColonnaOrdinabile in src/db/queries.ts.
 const COLONNE_ORDINABILI: ColonnaOrdinabile[] = [
   "skuCode", "artista", "opera", "larghezza", "supporto", "anno", "tipo", "condizione",
-  "proprieta", "disponibile", "impegnato", "numeroFoto", "valoreCarico", "prezzoEbay",
+  "proprieta", "disponibile", "impegnato", "libero", "numeroFoto", "valoreCarico", "prezzoEbay",
   "prezzoCatawiki", "riservaCatawiki", "tag", "note", "stato", "creato", "aggiornato",
 ];
 
@@ -109,6 +109,8 @@ type SearchParams = {
   riservaCatawikiMax?: string;
   quantitaMin?: string;
   quantitaMax?: string;
+  valoreCaricoMin?: string;
+  valoreCaricoMax?: string;
   // Filtro per tag: id separati da virgola (lo sku deve averli tutti).
   tag?: string;
   // Filtro "Senza il tag", deposito e "nascondi gli sku gia' in un batch" del picker.
@@ -356,6 +358,8 @@ export default async function BatchPubblicazionePage({
   const riservaCatawikiMax = numeroParam(sp.riservaCatawikiMax);
   const quantitaMin = numeroParam(sp.quantitaMin);
   const quantitaMax = numeroParam(sp.quantitaMax);
+  const valoreCaricoMin = numeroParam(sp.valoreCaricoMin);
+  const valoreCaricoMax = numeroParam(sp.valoreCaricoMax);
   const tagIds = leggiTagParam(sp.tag);
   // Filtri "non ha" e "gia' in un batch" (picker).
   const escludiTagIds = leggiTagParam(sp.notag);
@@ -368,7 +372,7 @@ export default async function BatchPubblicazionePage({
     prezzoEbayMin != null || prezzoEbayMax != null ||
     prezzoCatawikiMin != null || prezzoCatawikiMax != null ||
     riservaCatawikiMin != null || riservaCatawikiMax != null ||
-    quantitaMin != null || quantitaMax != null || tagIds.length > 0
+    quantitaMin != null || quantitaMax != null || valoreCaricoMin != null || valoreCaricoMax != null || tagIds.length > 0
   );
 
   const [righeDisponibili, tipi, proprietariElenco, tagDisponibili, ubicazioniElenco] = inBozza
@@ -385,7 +389,7 @@ export default async function BatchPubblicazionePage({
             giaInBatch: nascondiGiaInBatch ? { valore: "no", canaleId: batch.canaleId } : undefined,
             tipoId, condizione, proprietarioId, conFoto, ordina, direzione,
             prezzoEbayMin, prezzoEbayMax, prezzoCatawikiMin, prezzoCatawikiMax,
-            riservaCatawikiMin, riservaCatawikiMax, quantitaMin, quantitaMax,
+            riservaCatawikiMin, riservaCatawikiMax, quantitaMin, quantitaMax, valoreCaricoMin, valoreCaricoMax,
           },
           batch.canale.esclusivo
         ),
@@ -596,6 +600,8 @@ export default async function BatchPubblicazionePage({
                 riservaCatawikiMax: sp.riservaCatawikiMax ?? "",
                 quantitaMin: sp.quantitaMin ?? "",
                 quantitaMax: sp.quantitaMax ?? "",
+                valoreCaricoMin: sp.valoreCaricoMin ?? "",
+                valoreCaricoMax: sp.valoreCaricoMax ?? "",
                 tag: tagIds.join(","),
                 notag: escludiTagIds.join(","),
                 deposito: ubicazioneId ? String(ubicazioneId) : "tutti",
@@ -851,6 +857,7 @@ export default async function BatchPubblicazionePage({
                                       Riserva: {risolta.riservaFinale !== null ? `€ ${risolta.riservaFinale.toFixed(2)}` : "—"}
                                       {risolta.riservaFinale !== null && risolta.origineRiserva === "sku" && " (dallo sku)"}
                                       {risolta.riservaFinale !== null && risolta.origineRiserva === "automatica" && " (50% automatica)"}
+                                      {risolta.riservaAlzataDa !== null && ` (alzata da € ${risolta.riservaAlzataDa.toFixed(2)})`}
                                     </div>
                                   ) : (
                                     <div className="flex flex-wrap gap-1">

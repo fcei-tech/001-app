@@ -381,6 +381,10 @@ export async function aggiornaImpostazioniBatchCatawikiAction(formData: FormData
   const unitaRaw = (formData.get("modificatoreRiservaUnita") ?? "").toString();
   const modificatoreRiservaUnita: "eur" | "percento" = unitaRaw === "percento" ? "percento" : "eur";
   const messaggioEsperto = isBidspirit ? precedenti.messaggioEsperto : (formData.get("messaggioEsperto") ?? "").toString();
+  // Riserva minima (solo Catawiki): spenta se non spuntata; valore non valido = 100.
+  const riservaMinimaAttiva = isBidspirit ? false : formData.get("riservaMinimaAttiva") === "on";
+  const valoreMinimoLetto = Number(formData.get("riservaMinimaValore") ?? 100);
+  const riservaMinimaValore = Number.isFinite(valoreMinimoLetto) && valoreMinimoLetto > 0 ? Math.round(valoreMinimoLetto) : 100;
 
   const impostazioni: ImpostazioniBatchCatawiki = {
     profiloSpedizione,
@@ -389,6 +393,8 @@ export async function aggiornaImpostazioniBatchCatawikiAction(formData: FormData
     modificatoreRiservaEur,
     modificatoreRiservaUnita,
     modificatoreRiservaPercentuale,
+    riservaMinimaAttiva,
+    riservaMinimaValore,
     messaggioEsperto,
   };
 

@@ -43,7 +43,17 @@ type SearchParams = {
   tag?: string;
   // Filtro "Senza il tag": id separati da virgola.
   notag?: string;
+  // Valore di carico minimo/massimo (2026-12-16), interi in euro.
+  valoreCaricoMin?: string;
+  valoreCaricoMax?: string;
 };
+
+// Solo interi >= 0: un valore non valido si ignora, mai un errore.
+function numeroParam(v: string | undefined): number | undefined {
+  if (!v) return undefined;
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 ? n : undefined;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -63,13 +73,15 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const escludiTagIds = leggiTagParam(sp.notag);
   const ordina = sp.ordina && ((COLONNE_ORDINABILI as string[]).includes(sp.ordina) || /^cp_\d+$/.test(sp.ordina)) ? (sp.ordina as ColonnaOrdinabile) : undefined;
   const direzione = sp.direzione === "desc" ? "desc" : sp.direzione === "asc" ? "asc" : undefined;
+  const valoreCaricoMin = numeroParam(sp.valoreCaricoMin);
+  const valoreCaricoMax = numeroParam(sp.valoreCaricoMax);
 
-  const filtriAttivi = Boolean(q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0);
+  const filtriAttivi = Boolean(q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || valoreCaricoMin != null || valoreCaricoMax != null);
 
   const regolePrezzi = await getRegolePrezzi();
   const campiPersonalizzati = await getCampiPersonalizzati();
   const [righe, tipi, proprietari, ubicazioni, canaliStatici, tagDisponibili, prossimoLibero, blocchiCodici, righeTutte] = await Promise.all([
-    getMagazzino({ ricerca: q, tagIds, escludiTagIds, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, senzaFoto, soloDatiMancanti, ordina, direzione }),
+    getMagazzino({ ricerca: q, tagIds, escludiTagIds, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, senzaFoto, soloDatiMancanti, valoreCaricoMin, valoreCaricoMax, ordina, direzione }),
     getTipiOggetto(),
     getProprietariAttivi(),
     getUbicazioniAttive(),
@@ -134,6 +146,8 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
             mancanti: soloDatiMancanti ? "si" : "no",
             tag: tagIds.join(","),
             notag: escludiTagIds.join(","),
+            valoreCaricoMin: sp.valoreCaricoMin ?? "",
+            valoreCaricoMax: sp.valoreCaricoMax ?? "",
           }}
           ordinaAttuale={ordina}
           direzioneAttuale={direzione ?? "asc"}

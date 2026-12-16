@@ -136,7 +136,7 @@ const COLONNE: DefinizioneColonna[] = [
     },
   },
   {
-    id: "libero", etichetta: "Libero", defaultVisibile: true, allineaDestra: true,
+    id: "libero", etichetta: "Libero", defaultVisibile: true, allineaDestra: true, chiaveOrdinamento: "libero",
     render: (r) => {
       const libero = r.quantitaDisponibile - r.impegnato;
       return (
@@ -282,6 +282,8 @@ export type FiltriPickerIniziali = {
   riservaCatawikiMax: string;
   quantitaMin: string;
   quantitaMax: string;
+  valoreCaricoMin: string;
+  valoreCaricoMax: string;
   // Tag scelti come filtro: id separati da virgola ("" = nessuno).
   tag: string;
   // "Senza il tag" (id separati da virgola) e deposito.
@@ -361,7 +363,7 @@ export function SelettoreLottiBatch({
   // Testo e numeri si applicano da soli dopo una breve pausa di scrittura (o
   // subito con Invio); i menu si applicano al clic.
   const chiaveTestoDi = (f: typeof filtri) =>
-    [f.q, f.prezzoEbayMin, f.prezzoEbayMax, f.prezzoCatawikiMin, f.prezzoCatawikiMax, f.riservaCatawikiMin, f.riservaCatawikiMax, f.quantitaMin, f.quantitaMax].join("|");
+    [f.q, f.prezzoEbayMin, f.prezzoEbayMax, f.prezzoCatawikiMin, f.prezzoCatawikiMax, f.riservaCatawikiMin, f.riservaCatawikiMax, f.quantitaMin, f.quantitaMax, f.valoreCaricoMin, f.valoreCaricoMax].join("|");
   const testoApplicato = useRef(chiaveTestoDi(filtriIniziali));
   const chiaveTesto = chiaveTestoDi(filtri);
   useEffect(() => {
@@ -398,6 +400,8 @@ export function SelettoreLottiBatch({
     if (f.riservaCatawikiMax) params.set("riservaCatawikiMax", f.riservaCatawikiMax);
     if (f.quantitaMin) params.set("quantitaMin", f.quantitaMin);
     if (f.quantitaMax) params.set("quantitaMax", f.quantitaMax);
+    if (f.valoreCaricoMin) params.set("valoreCaricoMin", f.valoreCaricoMin);
+    if (f.valoreCaricoMax) params.set("valoreCaricoMax", f.valoreCaricoMax);
     if (f.tag) params.set("tag", f.tag);
     if (f.notag) params.set("notag", f.notag);
     if (f.deposito !== "tutti") params.set("deposito", f.deposito);
@@ -425,7 +429,7 @@ export function SelettoreLottiBatch({
     const vuoti: typeof filtri = {
       q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", confoto: "no",
       prezzoEbayMin: "", prezzoEbayMax: "", prezzoCatawikiMin: "", prezzoCatawikiMax: "",
-      riservaCatawikiMin: "", riservaCatawikiMax: "", quantitaMin: "", quantitaMax: "", tag: "",
+      riservaCatawikiMin: "", riservaCatawikiMax: "", quantitaMin: "", quantitaMax: "", valoreCaricoMin: "", valoreCaricoMax: "", tag: "",
       notag: "", deposito: "tutti", inbatch: "tutti", liberi: "",
     };
     setFiltri(vuoti);
@@ -463,13 +467,14 @@ export function SelettoreLottiBatch({
   if (filtri.deposito !== "tutti") chips.push({ id: "deposito", etichetta: "Deposito", valore: nomeDi(ubicazioni, filtri.deposito), rimuovi: () => cambia({ deposito: "tutti" }) });
   if (filtri.inbatch === "no") chips.push({ id: "inbatch", etichetta: "Nascosti", valore: `già in un batch ${nomeCanale}`, rimuovi: () => cambia({ inbatch: "tutti" }) });
   if (filtri.liberi) chips.push({ id: "liberi", etichetta: "Pezzi liberi", valore: `almeno ${filtri.liberi}`, rimuovi: () => cambia({ liberi: "" }) });
-  const range = (id: string, etichetta: string, a: "prezzoEbayMin" | "prezzoCatawikiMin" | "riservaCatawikiMin" | "quantitaMin", b: "prezzoEbayMax" | "prezzoCatawikiMax" | "riservaCatawikiMax" | "quantitaMax") => {
+  const range = (id: string, etichetta: string, a: "prezzoEbayMin" | "prezzoCatawikiMin" | "riservaCatawikiMin" | "quantitaMin" | "valoreCaricoMin", b: "prezzoEbayMax" | "prezzoCatawikiMax" | "riservaCatawikiMax" | "quantitaMax" | "valoreCaricoMax") => {
     if (filtri[a] || filtri[b]) chips.push({ id, etichetta, valore: `${filtri[a] || "…"} – ${filtri[b] || "…"}`, rimuovi: () => cambia({ [a]: "", [b]: "" }) });
   };
   range("prezzoEbay", "Prezzo eBay", "prezzoEbayMin", "prezzoEbayMax");
   range("prezzoCatawiki", "Prezzo Catawiki", "prezzoCatawikiMin", "prezzoCatawikiMax");
   range("riservaCatawiki", "Riserva Catawiki", "riservaCatawikiMin", "riservaCatawikiMax");
   range("quantita", "Quantità", "quantitaMin", "quantitaMax");
+  range("valoreCarico", "Valore di carico", "valoreCaricoMin", "valoreCaricoMax");
 
   return (
     <div className="flex flex-col gap-4">
@@ -643,6 +648,13 @@ export function SelettoreLottiBatch({
           max={filtri.quantitaMax}
           onMinChange={(v) => setFiltri((f) => ({ ...f, quantitaMin: v }))}
           onMaxChange={(v) => setFiltri((f) => ({ ...f, quantitaMax: v }))}
+        />
+        <FiltroRange
+          etichetta="Valore di carico (€)"
+          min={filtri.valoreCaricoMin}
+          max={filtri.valoreCaricoMax}
+          onMinChange={(v) => setFiltri((f) => ({ ...f, valoreCaricoMin: v }))}
+          onMaxChange={(v) => setFiltri((f) => ({ ...f, valoreCaricoMax: v }))}
         />
       </BarraFiltri>
 
