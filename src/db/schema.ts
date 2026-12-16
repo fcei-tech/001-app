@@ -321,9 +321,22 @@ export const batchLotti = pgTable(
     override: jsonb("override"),
     consegnatoAt: timestamp("consegnato_at"),
     consegnaDettagli: jsonb("consegna_dettagli"),
+    // Esito del lotto sul portale (2026-12-16, aste Catawiki): in_asta | venduto |
+    // non_venduto | scaduto | annullato. NULL = nessuna informazione (batch vecchi:
+    // si comportano come prima). Non e' lo stato del batch ne' statoRiga.
+    // esitoFonte: portale | manuale | stima (precedenza: portale > manuale > stima).
+    // numeroLottoPortale: numero intero del lotto su Catawiki (testo, 9 cifre).
+    esito: text("esito"),
+    esitoFonte: text("esito_fonte"),
+    esitoAt: timestamp("esito_at"),
+    numeroLottoPortale: text("numero_lotto_portale"),
+    esitoPrezzo: numeric("esito_prezzo", { precision: 10, scale: 2 }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
-  (table) => [index("batch_lotti_batch_idx").on(table.batchId, table.skuId)]
+  (table) => [
+    index("batch_lotti_batch_idx").on(table.batchId, table.skuId),
+    index("batch_lotti_numero_lotto_idx").on(table.numeroLottoPortale),
+  ]
 );
 
 // Silenziamento errori di validazione output (modulo Pubblicazione,

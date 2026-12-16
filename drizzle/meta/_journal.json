@@ -141,6 +141,13 @@
       "when": 1794500000000,
       "tag": "0019_tag_famiglie",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1794600000000,
+      "tag": "0020_esiti_lotti",
+      "breakpoints": true
     }
   ]
 }

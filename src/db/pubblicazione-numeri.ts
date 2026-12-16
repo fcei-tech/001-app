@@ -32,6 +32,7 @@ export async function getNumeriPubblicazione(): Promise<Map<number, NumeriCanale
         statoRiga: batchLotti.statoRiga,
         override: batchLotti.override,
         consegnatoAt: batchLotti.consegnatoAt,
+        esito: batchLotti.esito,
         valoreCarico: sku.valoreCarico,
         riservaCatawiki: sku.riservaCatawiki,
         riservaBidspirit: sku.riservaBidspirit,
@@ -74,6 +75,8 @@ export async function getNumeriPubblicazione(): Promise<Map<number, NumeriCanale
     // Online: solo batch Inviati (pubblicato). Fisiche: solo lotti Consegnati alla casa.
     const conta = l.tipoCanale === "asta_fisica" ? l.consegnatoAt !== null : l.statoBatch === "pubblicato";
     if (!conta) continue;
+    // Lotto concluso sul portale (venduto, non venduto, scaduto, annullato): non e' piu' in asta.
+    if (l.esito != null && l.esito !== "in_asta") continue;
     const ov = (l.override ?? {}) as Record<string, unknown>;
     const riservaSku = l.nomeCanale === "Bidspirit" ? l.riservaBidspirit ?? l.riservaCatawiki : l.riservaCatawiki;
     n.lotti += 1;
@@ -105,7 +108,15 @@ export async function spostaBatchSuCanale(batchId: number, canaleId: number) {
   const dest = await db.query.canali.findFirst({ where: (c, { eq }) => eq(c.id, canaleId) });
   if (!batch || !dest) throw new Error("Batch o portale non trovato");
   if (batch.canale.tipo === dest.tipo) {
-    await db.update(batchPubblicazione).set({ canaleId, updatedAt: new Date() }).where(eq(batchPubblicazione.id, batchId));
+    // La riserva minima (solo Catawiki) si spegne nel passaggio a un altro portale.
+    const impostazioniBatch =
+      batch.canaleId === canaleId
+        ? batch.impostazioniBatch
+        : { ...(batch.impostazioniBatch as Record<string, unknown>), riservaMinimaAttiva: false };
+    await db
+      .update(batchPubblicazione)
+      .set({ canaleId, impostazioniBatch, updatedAt: new Date() })
+      .where(eq(batchPubblicazione.id, batchId));
     return;
   }
   await db.transaction(async (tx) => {

@@ -32,9 +32,11 @@ export function tipoLottoContaPrenotazione(
 }
 
 export function contaLottiConPrenotazione(
-  batch: { stato: string; lotti: { statoRiga: "attivo" | "candidato" | "accettato" }[] },
+  batch: { stato: string; lotti: { statoRiga: "attivo" | "candidato" | "accettato"; esito?: string | null }[] },
   canale: { esclusivo: boolean; tipo: "statico" | "asta_online" | "asta_fisica" }
 ): number {
   if ((batch.stato !== "confermato" && batch.stato !== "pubblicato") || !canale.esclusivo) return 0;
-  return batch.lotti.filter((l) => tipoLottoContaPrenotazione(canale.tipo, l.statoRiga)).length;
+  // Un lotto con esito diverso da "in asta" (venduto, non venduto, scaduto, annullato) non tiene piu'
+  // prenotazione: stessa condizione di impegnatoSql().
+  return batch.lotti.filter((l) => (l.esito == null || l.esito === "in_asta") && tipoLottoContaPrenotazione(canale.tipo, l.statoRiga)).length;
 }

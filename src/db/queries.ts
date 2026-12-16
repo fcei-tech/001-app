@@ -271,6 +271,7 @@ export function impegnatoSql() {
     where bl.sku_id = "sku"."id"
       and bp.stato in ('confermato', 'pubblicato')
       and c.esclusivo = true
+      and (bl.esito is null or bl.esito = 'in_asta')
       and (
         (c.tipo = 'asta_fisica' and bl.stato_riga = 'accettato')
         or (c.tipo != 'asta_fisica' and bl.stato_riga = 'attivo')

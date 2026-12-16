@@ -17,6 +17,7 @@ import { colorePrincipale, fasceDelCanale, sfondoPaginaCanale } from "@/lib/colo
 import { contaLottiConPrenotazione } from "@/lib/prenotazione-batch";
 import { ListaBatchCanale, type RigaBatch } from "@/components/pubblicazione/lista-batch-canale";
 import { BarraCanale } from "@/components/pubblicazione/barra-canale";
+import { MenuEsitiCatawiki } from "@/components/pubblicazione/menu-esiti-catawiki";
 
 function formatData(d: Date) {
   return new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
@@ -104,10 +105,13 @@ export default async function CanalePubblicazionePage({
           {canale.tipo !== "statico" && (
             // Sui portali statici (Shopify, eBay, Subito) non si usano i batch:
             // si lavora dalla tabella qui sotto.
-            <form action={creaBatch}>
-              <input type="hidden" name="canaleId" value={canale.id} />
-              <Button type="submit">Nuovo batch</Button>
-            </form>
+            <div className="flex items-center gap-2">
+              <form action={creaBatch}>
+                <input type="hidden" name="canaleId" value={canale.id} />
+                <Button type="submit">Nuovo batch</Button>
+              </form>
+              {canale.nome === "Catawiki" && <MenuEsitiCatawiki />}
+            </div>
           )}
         </div>
 

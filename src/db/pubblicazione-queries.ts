@@ -107,7 +107,13 @@ export async function duplicaBatch(batchId: number, canaleDestId?: number) {
       .values({
         canaleId: dest.id,
         nome: `${origine.nome?.trim() || `Batch #${origine.id}`} (copia)`.slice(0, 80),
-        impostazioniBatch: origine.canale.tipo === dest.tipo ? origine.impostazioniBatch : {},
+        // Verso un altro portale la riserva minima (solo Catawiki) si spegne nel passaggio.
+        impostazioniBatch:
+          origine.canale.tipo === dest.tipo
+            ? dest.id === origine.canaleId
+              ? origine.impostazioniBatch
+              : { ...(origine.impostazioniBatch as Record<string, unknown>), riservaMinimaAttiva: false }
+            : {},
       })
       .returning();
     if (origine.lotti.length > 0) {
@@ -133,7 +139,7 @@ export async function getBatchPerCanale(canaleId: number) {
     // contaLottiConPrenotazione in src/lib/prenotazione-batch.ts, usato dai
     // controlli esterni cancella/cambia-stato) - dettaglio completo del
     // lotto (sku, override) resta in getBatch()
-    with: { lotti: { columns: { id: true, statoRiga: true, consegnatoAt: true } } },
+    with: { lotti: { columns: { id: true, statoRiga: true, consegnatoAt: true, esito: true } } },
   });
 }
 
