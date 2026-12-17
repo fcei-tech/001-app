@@ -5,22 +5,28 @@
 // si applica. Il Magazzino non viene mai toccato.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { MoreHorizontal, FileDown, ListChecks } from "lucide-react";
+import { MoreHorizontal, FileDown, ListChecks, SlidersHorizontal, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { applicaEsitiAction, leggiEsitiAction, ricalcolaEsitiAction } from "@/app/pubblicazione/esiti-actions";
+import { ImpostazioniStrategiaCatawiki } from "@/components/pubblicazione/impostazioni-strategia-catawiki";
+import { AzzeraStatoCatawiki } from "@/components/pubblicazione/azzera-stato-catawiki";
 import type { RigaEsito } from "@/lib/esiti-import";
-import { ETICHETTE_ESITO } from "@/lib/esiti-import";
 import type { RiepilogoEsiti, RisultatoApplica } from "@/db/esiti-queries";
 
 type Modo = "esiti" | "situazione";
+
+function plurale(n: number, uno: string, molti: string): string {
+  return `${n} ${n === 1 ? uno : molti}`;
+}
 
 export function MenuEsitiCatawiki() {
   const router = useRouter();
@@ -33,6 +39,8 @@ export function MenuEsitiCatawiki() {
   const [errore, setErrore] = useState<string | null>(null);
   const [fatto, setFatto] = useState<RisultatoApplica | null>(null);
   const [pending, start] = useTransition();
+  const [impostazioniAperte, setImpostazioniAperte] = useState(false);
+  const [azzeraAperto, setAzzeraAperto] = useState(false);
 
   function apri(m: Modo) {
     setModo(m);
@@ -97,7 +105,6 @@ export function MenuEsitiCatawiki() {
       ? "Si fa una volta sola: dice a BATCH quali lotti sono gia' in asta su Catawiki. Scegli il file che ti ha preparato Claude."
       : "Aggiorna i lotti con quello che e' successo su Catawiki. Scegli il file degli esiti oppure l'export Ordini di Catawiki.";
   const ignorate = modo === "situazione" && riepilogo ? riepilogo.totale - riepilogo.perStato.in_asta : 0;
-  const nulla = riepilogo?.nulla ?? 0;
 
   return (
     <>
@@ -114,8 +121,17 @@ export function MenuEsitiCatawiki() {
           <DropdownMenuItem onSelect={() => apri("situazione")}>
             <ListChecks /> Carica situazione attuale…
           </DropdownMenuItem>
+          <DropdownMenuSeparator />
+          <DropdownMenuItem onSelect={() => setImpostazioniAperte(true)}>
+            <SlidersHorizontal /> Impostazioni strategia…
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => setAzzeraAperto(true)}>
+            <RotateCcw /> Azzera stato lotti…
+          </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
+      <ImpostazioniStrategiaCatawiki aperto={impostazioniAperte} onChiudi={() => setImpostazioniAperte(false)} />
+      <AzzeraStatoCatawiki aperto={azzeraAperto} onChiudi={() => setAzzeraAperto(false)} />
 
       <Dialog open={modo !== null} onOpenChange={(o) => (!o ? chiudi() : undefined)}>
         <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
@@ -128,9 +144,9 @@ export function MenuEsitiCatawiki() {
             <div className="space-y-2 text-sm">
               <p className="font-medium">Fatto.</p>
               <p>
-                {fatto.aggiornati} lotti aggiornati
-                {fatto.aggiunti > 0 && <>, {fatto.aggiunti} aggiunti al batch &ldquo;Importati dal portale&rdquo;</>}
-                {fatto.nonAbbinati > 0 && <>, {fatto.nonAbbinati} righe lasciate da parte</>}.
+                {plurale(fatto.aggiornati, "lotto aggiornato", "lotti aggiornati")}
+                {fatto.aggiunti > 0 && <>, {plurale(fatto.aggiunti, "lotto registrato", "lotti registrati")} nel batch &ldquo;Importati dal portale&rdquo;</>}
+                {fatto.nonAbbinati > 0 && <>, {plurale(fatto.nonAbbinati, "riga lasciata", "righe lasciate")} fuori</>}.
               </p>
             </div>
           ) : !riepilogo ? (
@@ -147,30 +163,48 @@ export function MenuEsitiCatawiki() {
             </div>
           ) : (
             <div className="space-y-3 text-sm">
-              <p>
-                <span className="font-medium">{riepilogo.totale} righe lette.</span>{" "}
-                {(["in_asta", "venduto", "non_venduto", "scaduto", "annullato"] as const)
-                  .filter((s) => riepilogo.perStato[s] > 0)
-                  .map((s) => `${riepilogo.perStato[s]} ${ETICHETTE_ESITO[s].toLowerCase()}`)
-                  .join(", ")}
-                .
-              </p>
-              <ul className="space-y-1">
-                <li>{riepilogo.daAggiornare} lotti gia&apos; in BATCH verranno aggiornati.</li>
-                {riepilogo.daAggiungere > 0 && (
+              <p className="font-medium">Cosa succede se confermi</p>
+              <ul className="space-y-1.5">
+                {riepilogo.effetti.inAsta > 0 && (
                   <li>
-                    {riepilogo.daAggiungere} lotti in asta sconosciuti a BATCH verranno registrati nel batch &ldquo;Importati
-                    dal portale&rdquo;.
+                    <span className="font-medium">{plurale(riepilogo.effetti.inAsta, "sku risulta", "sku risultano")} in asta su Catawiki.</span>{" "}
+                    BATCH non {riepilogo.effetti.inAsta === 1 ? "te lo propone" : "te li propone"} più nei nuovi batch.
                   </li>
                 )}
-                {nulla > 0 && <li>{nulla} righe concluse senza lotto in BATCH: non c&apos;e&apos; niente da liberare.</li>}
-                {ignorate > 0 && <li>{ignorate} righe non in asta: ignorate.</li>}
-                {scartate > 0 && <li>{scartate} righe del file non leggibili: ignorate.</li>}
+                {riepilogo.effetti.liberati > 0 && (
+                  <li>
+                    <span className="font-medium">{plurale(riepilogo.effetti.liberati, "sku torna libero", "sku tornano liberi")}.</span>{" "}
+                    Non {riepilogo.effetti.liberati === 1 ? "è stato venduto" : "sono stati venduti"}, quindi{" "}
+                    {riepilogo.effetti.liberati === 1 ? "lo puoi rimettere" : "li puoi rimettere"} in un batch.
+                  </li>
+                )}
+                {riepilogo.effetti.venduti > 0 && (
+                  <li>
+                    <span className="font-medium">{plurale(riepilogo.effetti.venduti, "sku risulta venduto", "sku risultano venduti")}.</span>{" "}
+                    Lo segno, ma il Magazzino lo scarichi tu quando parte.
+                  </li>
+                )}
+                {riepilogo.effetti.inAsta + riepilogo.effetti.liberati + riepilogo.effetti.venduti === 0 &&
+                  riepilogo.nonAbbinate.length === 0 && <li>Nel file non c&apos;è niente che cambi i tuoi sku.</li>}
+                {riepilogo.nonAbbinate.length > 0 && (
+                  <li>
+                    <span className="font-medium">
+                      {plurale(riepilogo.nonAbbinate.length, "lotto in asta di cui non so lo sku", "lotti in asta di cui non so lo sku")}.
+                    </span>{" "}
+                    Scrivilo qui sotto, oppure {riepilogo.nonAbbinate.length === 1 ? "lo lascio" : "li lascio"} fuori.
+                  </li>
+                )}
               </ul>
+              <p className="text-xs text-muted-foreground">
+                Il Magazzino non viene toccato.
+                {riepilogo.dalTitolo > 0 && <> {plurale(riepilogo.dalTitolo, "riga abbinata", "righe abbinate")} dal titolo (artista e opera).</>}
+                {riepilogo.nulla > 0 && <> {plurale(riepilogo.nulla, "riga già conclusa e sconosciuta", "righe già concluse e sconosciute")} a BATCH: ignorate.</>}
+                {ignorate > 0 && <> {plurale(ignorate, "riga non in asta", "righe non in asta")}: ignorate.</>}
+                {scartate > 0 && <> {plurale(scartate, "riga del file non leggibile", "righe del file non leggibili")}: ignorate.</>}
+              </p>
 
               {riepilogo.nonAbbinate.length > 0 && (
                 <div className="space-y-2">
-                  <p className="font-medium">{riepilogo.nonAbbinate.length} righe da risolvere</p>
                   <p className="text-muted-foreground">
                     Scrivi lo sku giusto, poi premi &ldquo;Ricalcola&rdquo;. Le righe lasciate vuote restano fuori.
                   </p>
@@ -181,8 +215,11 @@ export function MenuEsitiCatawiki() {
                           <p className="truncate">{n.titolo ?? "Senza titolo"}</p>
                           <p className="text-xs text-muted-foreground">
                             {n.numeroLotto ? `Lotto ${n.numeroLotto} · ` : ""}
-                            {ETICHETTE_ESITO[n.stato]} · {n.motivo}
+                            {n.motivo}
                           </p>
+                          {n.candidati.length > 0 && (
+                            <p className="text-xs text-muted-foreground">Possibili: {n.candidati.join(", ")}</p>
+                          )}
                         </div>
                         <Input
                           className="h-8 w-36"
