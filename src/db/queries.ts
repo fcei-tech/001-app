@@ -246,13 +246,14 @@ function campiMancantiCountSql(soglia: number) {
     + (case when ${numeroFotoSql()} <= 0 then 1 else 0 end)
   )`;
 }
-// Un lotto venduto sul portale resta "occupato" finche' il pezzo non esce davvero dal Magazzino:
-// vale finche' non c'e' un'uscita (quantita negativa, esclusi i passaggi di consegna) registrata dopo la
-// data della vendita, oppure finche' non lo chiudi a mano ("gia' scaricato"). Alias lotto: bl.
+// Un lotto venduto sul portale resta "occupato" finche' il pezzo e' ancora in giacenza a Magazzino.
+// Si chiude da solo quando: la giacenza dello sku e' 0 (o meno), oppure c'e' un'uscita (quantita negativa,
+// esclusi i passaggi di consegna) registrata dopo la data della vendita; oppure a mano (chiuso_at). Alias lotto: bl.
 export function vendutoApertoSql() {
   return sql`(
     bl.esito = 'venduto'
     and bl.chiuso_at is null
+    and coalesce((select sum(ms.quantita_delta) from ${movimentiMagazzino} ms where ms.sku_id = bl.sku_id), 0) > 0
     and not exists (
       select 1 from ${movimentiMagazzino} mv
       where mv.sku_id = bl.sku_id

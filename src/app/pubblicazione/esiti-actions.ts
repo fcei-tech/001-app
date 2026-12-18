@@ -17,13 +17,13 @@ export async function leggiEsitiAction(
   const lettura = leggiFileEsiti(file.name, new Uint8Array(await file.arrayBuffer()));
   if (!lettura.ok) return lettura;
   if (lettura.righe.length === 0) return { ok: false, errore: "Nel file non c'e' nessuna riga utilizzabile." };
-  const riepilogo = await anteprimaEsiti(lettura.righe);
+  const riepilogo = await anteprimaEsiti(lettura.righe, {}, formData.get("situazione") === "1");
   return { ok: true, formato: lettura.formato, righe: lettura.righe, scartate: lettura.scartate, riepilogo };
 }
 
 // Ricalcola il riepilogo dopo che l'utente ha indicato qualche sku a mano.
-export async function ricalcolaEsitiAction(righe: RigaEsito[], manuali: Record<string, string>): Promise<RiepilogoEsiti> {
-  return anteprimaEsiti(righe, manuali);
+export async function ricalcolaEsitiAction(righe: RigaEsito[], manuali: Record<string, string>, soloInAsta = false): Promise<RiepilogoEsiti> {
+  return anteprimaEsiti(righe, manuali, soloInAsta);
 }
 
 // Passo 2: scrive. Solo le colonne esito dei lotti (e il batch "Importati dal portale"):
@@ -34,8 +34,7 @@ export async function applicaEsitiAction(
   soloInAsta: boolean
 ): Promise<{ ok: true; risultato: RisultatoApplica } | { ok: false; errore: string }> {
   try {
-    const daApplicare = soloInAsta ? righe.filter((r) => r.stato === "in_asta") : righe;
-    const risultato = await applicaEsiti(daApplicare, manuali);
+    const risultato = await applicaEsiti(righe, manuali, soloInAsta);
     revalidatePath("/pubblicazione");
     revalidatePath("/");
     return { ok: true, risultato };

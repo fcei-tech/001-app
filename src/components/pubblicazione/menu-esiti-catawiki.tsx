@@ -67,6 +67,7 @@ export function MenuEsitiCatawiki() {
     setErrore(null);
     const fd = new FormData();
     fd.set("file", file);
+    fd.set("situazione", modo === "situazione" ? "1" : "0");
     start(async () => {
       const r = await leggiEsitiAction(fd);
       if (!r.ok) {
@@ -82,7 +83,7 @@ export function MenuEsitiCatawiki() {
   function ricalcola() {
     if (!righe) return;
     start(async () => {
-      setRiepilogo(await ricalcolaEsitiAction(righe, manuali));
+      setRiepilogo(await ricalcolaEsitiAction(righe, manuali, modo === "situazione"));
     });
   }
 
@@ -146,6 +147,7 @@ export function MenuEsitiCatawiki() {
               <p>
                 {plurale(fatto.aggiornati, "lotto aggiornato", "lotti aggiornati")}
                 {fatto.aggiunti > 0 && <>, {plurale(fatto.aggiunti, "lotto registrato", "lotti registrati")} nel batch &ldquo;Importati dal portale&rdquo;</>}
+                {fatto.liberati > 0 && <>, {plurale(fatto.liberati, "sku tornato libero", "sku tornati liberi")}</>}
                 {fatto.nonAbbinati > 0 && <>, {plurale(fatto.nonAbbinati, "riga lasciata", "righe lasciate")} fuori</>}.
               </p>
             </div>
@@ -181,10 +183,23 @@ export function MenuEsitiCatawiki() {
                 {riepilogo.effetti.venduti > 0 && (
                   <li>
                     <span className="font-medium">{plurale(riepilogo.effetti.venduti, "sku risulta venduto", "sku risultano venduti")}.</span>{" "}
-                    Lo segno e lo tengo occupato finché non lo scarichi dal Magazzino.
+                    Lo segno e lo tengo occupato finché a Magazzino risulta ancora in giacenza.
                   </li>
                 )}
-                {riepilogo.effetti.inAsta + riepilogo.effetti.liberati + riepilogo.effetti.venduti === 0 &&
+                {riepilogo.invenduti.daLiberare > 0 && (
+                  <li>
+                    <span className="font-medium">
+                      {plurale(riepilogo.invenduti.daLiberare, "sku torna libero", "sku tornano liberi")}.
+                    </span>{" "}
+                    {riepilogo.invenduti.daLiberare === 1 ? "Non è più in asta e non risulta venduto" : "Non sono più in asta e non risultano venduti"}.{" "}
+                    {riepilogo.invenduti.bloccato ? (
+                      <span className="text-warning">Per ora non li libero: scegli prima lo sku dei lotti con più possibilità, qui sotto.</span>
+                    ) : (
+                      <span className="text-muted-foreground">Se ci sono vendite recenti, importa prima gli Ordini.</span>
+                    )}
+                  </li>
+                )}
+                {riepilogo.effetti.inAsta + riepilogo.effetti.liberati + riepilogo.effetti.venduti + riepilogo.invenduti.daLiberare === 0 &&
                   riepilogo.nonAbbinate.length === 0 && <li>Nel file non c&apos;è niente che cambi i tuoi sku.</li>}
                 {riepilogo.nonAbbinate.length > 0 && (
                   <li>
