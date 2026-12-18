@@ -15,6 +15,8 @@ export type RigaNonAbbinata = {
   titolo: string | null;
   stato: EsitoLotto;
   motivo: string;
+  // Sku possibili quando il titolo corrisponde a piu' sku (misure o supporti diversi).
+  candidati: string[];
 };
 
 export type RiepilogoEsiti = {
@@ -22,6 +24,9 @@ export type RiepilogoEsiti = {
   daAggiornare: number; // lotti gia' in un batch
   daAggiungere: number; // in asta ma sconosciuti a BATCH: finiscono nel batch "Importati dal portale"
   nulla: number; // concluse e senza lotto in BATCH: non c'e' niente da liberare
+  dalTitolo: number; // righe abbinate allo sku dal titolo (artista - opera)
+  // Effetto sugli sku se si conferma (solo righe abbinate a un lotto o da registrare):
+  effetti: { inAsta: number; liberati: number; venduti: number };
   nonAbbinate: RigaNonAbbinata[];
   perStato: Record<EsitoLotto, number>;
 };
@@ -30,9 +35,29 @@ export const CHIAVE_RIGA = (r: RigaEsito) => `${r.riga}`;
 
 type MappaSku = Map<string, number>;
 
+// Minuscolo, senza accenti, solo lettere e cifre.
+function normTitolo(s: string): string {
+  return s
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]/g, "");
+}
+
 async function caricaMappe() {
-  const righeSku = await db.select({ id: sku.id, codice: sku.skuCode }).from(sku);
+  const righeSku = await db
+    .select({ id: sku.id, codice: sku.skuCode, artista: sku.artista, opera: sku.opera })
+    .from(sku);
   const perCodice: MappaSku = new Map(righeSku.map((s) => [s.codice.toUpperCase(), s.id]));
+  // Titolo Catawiki = "artista - opera": stessa stringa di artista e opera dello sku, senza accenti ne' simboli.
+  const perTitolo = new Map<string, { id: number; codice: string }[]>();
+  for (const s of righeSku) {
+    const k = normTitolo(`${s.artista}${s.opera}`);
+    if (!k) continue;
+    const l = perTitolo.get(k) ?? [];
+    l.push({ id: s.id, codice: s.codice });
+    perTitolo.set(k, l);
+  }
   const lotti = await db
     .select({
       id: batchLotti.id,
@@ -50,18 +75,18 @@ async function caricaMappe() {
     .where(eq(canali.nome, "Catawiki"));
   const perNumero = new Map<string, (typeof lotti)[number]>();
   for (const l of lotti) if (l.numero) perNumero.set(l.numero, l);
-  return { perCodice, lotti, perNumero };
+  return { perCodice, perTitolo, lotti, perNumero };
 }
 
 type Piano =
-  | { tipo: "aggiorna"; riga: RigaEsito; lottoId: number }
-  | { tipo: "aggiungi"; riga: RigaEsito; skuId: number }
-  | { tipo: "nulla"; riga: RigaEsito };
+  | { tipo: "aggiorna"; riga: RigaEsito; lottoId: number; dalTitolo?: boolean }
+  | { tipo: "aggiungi"; riga: RigaEsito; skuId: number; dalTitolo?: boolean }
+  | { tipo: "nulla"; riga: RigaEsito; dalTitolo?: boolean };
 
 // Decide cosa fare di ogni riga. Usata sia dall'anteprima sia dall'applicazione,
 // cosi' le due non possono divergere.
 async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, string>) {
-  const { perCodice, lotti, perNumero } = await caricaMappe();
+  const { perCodice, perTitolo, lotti, perNumero } = await caricaMappe();
   const piano: Piano[] = [];
   const nonAbbinate: RigaNonAbbinata[] = [];
   // Un numero lotto compare una volta sola: vale l'ultima riga del file.
@@ -84,17 +109,33 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
       continue;
     }
     // 2) sku: scritto nella riga (etichetta / colonna sku) o scelto a mano
-    const codice = (r.sku ?? manuali[chiave] ?? "").trim().toUpperCase();
-    const skuId = codice ? perCodice.get(codice) : undefined;
+    let codice = (r.sku ?? manuali[chiave] ?? "").trim().toUpperCase();
+    let skuId = codice ? perCodice.get(codice) : undefined;
+    let dalTitolo = false;
+    let candidati: string[] = [];
+    // Nessuno sku scritto: provo con il titolo (artista - opera). Un solo sku = abbinato;
+    // piu' sku (misure/supporti diversi) = li propongo e scegli tu.
+    if (!codice && r.titolo) {
+      const trovati = perTitolo.get(normTitolo(r.titolo.replace(/\s+-\s+/, ""))) ?? [];
+      if (trovati.length === 1) {
+        skuId = trovati[0].id;
+        codice = trovati[0].codice.toUpperCase();
+        dalTitolo = true;
+      } else if (trovati.length > 1) {
+        candidati = trovati.map((t) => t.codice).slice(0, 6);
+      }
+    }
     if (!skuId) {
-      if (r.stato === "in_asta" || r.stato === "venduto") {
+      // Solo i lotti in asta chiedono aiuto: un lotto concluso e sconosciuto non ha nulla da liberare.
+      if (r.stato === "in_asta") {
         nonAbbinate.push({
           chiave,
           riga: r.riga,
           numeroLotto: r.numeroLotto,
           titolo: r.titolo,
           stato: r.stato,
-          motivo: codice ? `sku "${codice}" non trovato` : "sku non indicato",
+          motivo: codice ? `sku "${codice}" non trovato` : candidati.length ? "titolo valido per piu' sku" : "sku non trovato dal titolo",
+          candidati,
         });
       } else {
         piano.push({ tipo: "nulla", riga: r });
@@ -113,14 +154,14 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
       )
       .sort((a, b) => b.creato.getTime() - a.creato.getTime())[0];
     if (candidato) {
-      piano.push({ tipo: "aggiorna", riga: { ...r, sku: codice }, lottoId: candidato.id });
+      piano.push({ tipo: "aggiorna", riga: { ...r, sku: codice }, lottoId: candidato.id, dalTitolo });
       giaAssegnati.add(candidato.id);
       continue;
     }
     // 4) sconosciuto a BATCH: solo i lotti ancora in asta vanno registrati (impegnano lo sku);
     //    un venduto o un invenduto senza lotto non ha nulla da liberare ne' da impegnare.
-    if (r.stato === "in_asta") piano.push({ tipo: "aggiungi", riga: { ...r, sku: codice }, skuId });
-    else piano.push({ tipo: "nulla", riga: r });
+    if (r.stato === "in_asta") piano.push({ tipo: "aggiungi", riga: { ...r, sku: codice }, skuId, dalTitolo });
+    else piano.push({ tipo: "nulla", riga: r, dalTitolo });
   }
   return { piano, nonAbbinate };
 }
@@ -134,6 +175,14 @@ export async function anteprimaEsiti(righe: RigaEsito[], manuali: Record<string,
     daAggiornare: piano.filter((p) => p.tipo === "aggiorna").length,
     daAggiungere: piano.filter((p) => p.tipo === "aggiungi").length,
     nulla: piano.filter((p) => p.tipo === "nulla").length,
+    dalTitolo: piano.filter((p) => p.dalTitolo).length,
+    effetti: {
+      inAsta: piano.filter((p) => p.tipo !== "nulla" && p.riga.stato === "in_asta").length,
+      liberati: piano.filter(
+        (p) => p.tipo !== "nulla" && (p.riga.stato === "non_venduto" || p.riga.stato === "scaduto" || p.riga.stato === "annullato")
+      ).length,
+      venduti: piano.filter((p) => p.tipo !== "nulla" && p.riga.stato === "venduto").length,
+    },
     nonAbbinate,
     perStato,
   };

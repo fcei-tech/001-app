@@ -32,6 +32,7 @@ import { getTagBrevi } from "@/db/tag-queries";
 import { leggiTagParam } from "@/lib/tag-filtro";
 import { SezioneAggiungiLotti } from "@/components/pubblicazione/sezione-aggiungi-lotti";
 import { MenuAzioniBatch } from "@/components/pubblicazione/menu-azioni-batch";
+import { TornaABozzaLink } from "@/components/pubblicazione/torna-a-bozza-link";
 import { conversionePossibile } from "@/lib/batch-conversione";
 import { OverrideLottoForm } from "@/components/pubblicazione/override-lotto-form";
 import { ConsegnaLottoForm } from "@/components/pubblicazione/consegna-lotto-form";
@@ -460,6 +461,16 @@ export default async function BatchPubblicazionePage({
             <p className="text-sm text-muted-foreground">
               {batch.nome ? <>Batch #{batch.id} · </> : null}Creato il {formatData(batch.createdAt)}
               {batch.confermatoAt && <> · pronto dal {formatData(batch.confermatoAt)}</>}
+              {!inBozza && (
+                <>
+                  {" · "}
+                  <TornaABozzaLink
+                    batchId={batch.id}
+                    canaleId={Number(canaleId)}
+                    numeroLottiConsegnati={batch.lotti.filter((l) => l.consegnatoAt !== null).length}
+                  />
+                </>
+              )}
               {numeroLottiConPrenotazione > 0 && (
                 <> · {numeroLottiConPrenotazione} lott{numeroLottiConPrenotazione === 1 ? "o" : "i"} con prenotazione reale</>
               )}
@@ -517,6 +528,7 @@ export default async function BatchPubblicazionePage({
               numeroLottiConPrenotazione={numeroLottiConPrenotazione}
               numeroLottiConsegnati={batch.lotti.filter((l) => l.consegnatoAt !== null).length}
               avvisoRegistroPortale={batch.canale.tipo === "statico" && batch.stato !== "bozza"}
+              mostraCambioStato={!(isCatawiki || batch.canale.nome === "Bidspirit" || batch.canale.tipo === "asta_fisica")}
               tipoCanale={batch.canale.tipo}
               destinazioni={(await getCanali())
                 .filter((c) => c.attivo && c.id !== batch.canale.id && batch.canale.tipo !== "statico" && conversionePossibile(batch.canale.tipo, c.tipo))

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ArrowRightLeft, Copy, CopyPlus, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { ArrowRightLeft, Copy, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -37,6 +37,7 @@ export function MenuAzioniBatch({
   avvisoRegistroPortale,
   tipoCanale,
   destinazioni,
+  mostraCambioStato,
 }: {
   batchId: number;
   canaleId: number;
@@ -47,6 +48,9 @@ export function MenuAzioniBatch({
   avvisoRegistroPortale: boolean;
   tipoCanale: string;
   destinazioni: { id: number; nome: string; tipo: string }[];
+  // false per Catawiki, Bidspirit e aste fisiche: li' lo stato avanza con i pulsanti principali
+  // (Conferma batch, Genera file). Per gli altri portali restano Pronto / Inviato nel menu.
+  mostraCambioStato: boolean;
 }) {
   const router = useRouter();
   const [spostaAperto, setSpostaAperto] = useState(false);
@@ -128,30 +132,18 @@ export function MenuAzioniBatch({
           <DropdownMenuItem onSelect={() => { setNomeBozza(nome ?? ""); setRinominaAperto(true); }}>
             <Pencil /> Rinomina batch…
           </DropdownMenuItem>
-          <DropdownMenuItem className="flex-col items-start gap-0.5" onSelect={duplica}>
-            <span className="flex items-center gap-2"><Copy className="size-4" /> Duplica batch</span>
-            <span className="text-xs text-muted-foreground">Crea una copia in bozza con gli stessi lotti e le stesse impostazioni.</span>
+          <DropdownMenuItem onSelect={duplica}>
+            <Copy /> Duplica
           </DropdownMenuItem>
           {destinazioni.length > 0 && (
-            <>
-              <DropdownMenuItem onSelect={() => { setModo("sposta"); setDestId(null); setErroreSposta(null); setSpostaAperto(true); }}>
-                <ArrowRightLeft /> Sposta su un altro portale…
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { setModo("duplica"); setDestId(null); setErroreSposta(null); setSpostaAperto(true); }}>
-                <CopyPlus /> Duplica su un altro portale…
-              </DropdownMenuItem>
-            </>
+            <DropdownMenuItem onSelect={() => { setModo("sposta"); setDestId(null); setErroreSposta(null); setSpostaAperto(true); }}>
+              <ArrowRightLeft /> Su un altro portale…
+            </DropdownMenuItem>
           )}
-          <DropdownMenuSeparator />
-          {VOCI.filter((v) => v.stato !== stato).map((v) => (
-            <DropdownMenuItem key={v.stato} className="flex-col items-start gap-0.5" onSelect={() => vaiA(v.stato)}>
-              <span className="font-medium">{v.etichetta}</span>
-              <span className="text-xs text-muted-foreground">{v.descrizione}</span>
-              {v.stato === "bozza" && numeroLottiConsegnati > 0 && (
-                <span className="text-xs text-warning">
-                  Attenzione: {numeroLottiConsegnati} {numeroLottiConsegnati === 1 ? "lotto consegnato resta consegnato" : "lotti consegnati restano consegnati"} (usa Rientrato sui lotti se devono tornare).
-                </span>
-              )}
+          {mostraCambioStato && <DropdownMenuSeparator />}
+          {mostraCambioStato && VOCI.filter((v) => v.stato !== stato && v.stato !== "bozza").map((v) => (
+            <DropdownMenuItem key={v.stato} onSelect={() => vaiA(v.stato)}>
+              {v.etichetta}
             </DropdownMenuItem>
           ))}
           <DropdownMenuSeparator />
@@ -185,11 +177,15 @@ export function MenuAzioniBatch({
       <Dialog open={spostaAperto} onOpenChange={setSpostaAperto}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{modo === "sposta" ? "Sposta batch" : "Duplica batch"}</DialogTitle>
+            <DialogTitle>Su un altro portale</DialogTitle>
             <DialogDescription>
-              {modo === "sposta" ? "Lotti, riserve e stato restano uguali." : "Crea una copia in preparazione con gli stessi lotti."}
+              {modo === "sposta" ? "Il batch passa al portale scelto: lotti, riserve e stato restano uguali." : "Resta qui e ne crea una copia in bozza sul portale scelto."}
             </DialogDescription>
           </DialogHeader>
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant={modo === "sposta" ? "default" : "outline"} onClick={() => setModo("sposta")}>Sposta</Button>
+            <Button type="button" size="sm" variant={modo === "duplica" ? "default" : "outline"} onClick={() => setModo("duplica")}>Duplica</Button>
+          </div>
           <div className="flex flex-col gap-2">
             {destinazioni.map((d) => (
               <button
