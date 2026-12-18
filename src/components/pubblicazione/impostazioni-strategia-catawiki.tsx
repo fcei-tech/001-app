@@ -2,12 +2,12 @@
 
 // Impostazioni della strategia Catawiki (2026-12-17): tutti i numeri che guidano "Nuovo batch automatico".
 // Cambiano solo le proposte future; i batch gia' fatti non si toccano.
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { leggiStrategiaAction, salvaStrategiaAction } from "@/app/pubblicazione/catawiki-auto-actions";
-import { STRATEGIA_STANDARD, type StrategiaCatawiki } from "@/lib/catawiki-strategia";
+import { anteprimaAutomaticoAction, leggiStrategiaAction, salvaStrategiaAction } from "@/app/pubblicazione/catawiki-auto-actions";
+import { normalizzaStrategia, riepilogoStrategia, STRATEGIA_STANDARD, type StrategiaCatawiki } from "@/lib/catawiki-strategia";
 
 const CAMPI: { chiave: keyof StrategiaCatawiki; etichetta: string; aiuto: string; testo?: boolean }[] = [
   { chiave: "frequenzaSettimane", etichetta: "Carico ogni (settimane)", aiuto: "Da 1 a 4." },
@@ -21,12 +21,20 @@ const CAMPI: { chiave: keyof StrategiaCatawiki; etichetta: string; aiuto: string
 export function ImpostazioniStrategiaCatawiki({ aperto, onChiudi }: { aperto: boolean; onChiudi: () => void }) {
   const [valori, setValori] = useState<Record<string, string>>({});
   const [errore, setErrore] = useState<string | null>(null);
+  const [liberi, setLiberi] = useState<number | null>(null);
   const [pending, start] = useTransition();
 
   useEffect(() => {
     if (!aperto) return;
     leggiStrategiaAction().then((s) => setValori(Object.fromEntries(Object.entries(s).map(([k, v]) => [k, String(v)]))));
+    anteprimaAutomaticoAction().then((a) => setLiberi(a.liberi));
   }, [aperto]);
+
+  // Riepilogo che si aggiorna mentre scrivi, sugli sku liberi e completi di oggi.
+  const riepilogo = useMemo(() => {
+    if (liberi === null || Object.keys(valori).length === 0) return null;
+    return riepilogoStrategia(liberi, normalizzaStrategia(valori));
+  }, [liberi, valori]);
 
   function salva() {
     setErrore(null);
@@ -76,6 +84,27 @@ export function ImpostazioniStrategiaCatawiki({ aperto, onChiudi }: { aperto: bo
             </div>
           ))}
         </div>
+        {riepilogo && liberi !== null && (
+          <div className="space-y-1 rounded-md border bg-muted/30 px-3 py-2 text-sm">
+            {riepilogo.carico === 0 ? (
+              <p>Oggi non ci sono sku liberi e completi.</p>
+            ) : (
+              <>
+                <p>
+                  Con i tuoi {liberi} sku liberi, ogni carico è di <span className="font-medium">{riepilogo.carico}</span> sku.
+                </p>
+                <p className="text-muted-foreground">
+                  Uno sku ricompare dopo circa {riepilogo.settimaneRitorno} settimane.
+                </p>
+                {riepilogo.consigli.map((c) => (
+                  <p key={c} className="text-muted-foreground">
+                    {c}
+                  </p>
+                ))}
+              </>
+            )}
+          </div>
+        )}
         {errore && <p className="text-sm text-destructive">{errore}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={onChiudi} disabled={pending}>

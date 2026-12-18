@@ -18,6 +18,7 @@ import { contaLottiConPrenotazione } from "@/lib/prenotazione-batch";
 import { ListaBatchCanale, type RigaBatch } from "@/components/pubblicazione/lista-batch-canale";
 import { BarraCanale } from "@/components/pubblicazione/barra-canale";
 import { NuovoBatchAutomatico } from "@/components/pubblicazione/nuovo-batch-automatico";
+import { getCicloCatawiki } from "@/db/catawiki-strategia-queries";
 import { MenuEsitiCatawiki } from "@/components/pubblicazione/menu-esiti-catawiki";
 
 function formatData(d: Date) {
@@ -62,31 +63,22 @@ export default async function CanalePubblicazionePage({
     avvisoRegistroPortale: canale.tipo === "statico" && b.stato !== "bozza",
   }));
 
-  // Riquadro "prossimo passo" (solo Catawiki): una frase, un solo pulsante, nessun allarme.
-  let prossimoPasso: { testo: string; href?: string; azione?: string } | null = null;
-  if (canale.nome === "Catawiki") {
-    const pronto = batch.find((b) => b.stato === "confermato");
-    const bozza = batch.find((b) => b.stato === "bozza");
-    const nomeB = (b: { nome: string | null; id: number }) => b.nome ?? `Batch #${b.id}`;
-    if (pronto) {
-      prossimoPasso = {
-        testo: `${nomeB(pronto)} è pronto: scarica il file e caricalo su Catawiki.`,
-        href: `/pubblicazione/${canale.id}/${pronto.id}`,
-        azione: "Apri il batch",
-      };
-    } else if (bozza) {
-      prossimoPasso = {
-        testo: `${nomeB(bozza)} è in bozza: completalo e confermalo.`,
-        href: `/pubblicazione/${canale.id}/${bozza.id}`,
-        azione: "Apri il batch",
-      };
-    } else if (batch.length === 0) {
-      prossimoPasso = { testo: "Nessun batch ancora: crea il primo con \"Nuovo batch\"." };
-    } else if (new Date().getDay() === 1) {
-      prossimoPasso = { testo: "È lunedì: puoi creare un nuovo batch." };
+  // Riga "ciclo" (solo Catawiki): solo informazioni, nessun pulsante. Dice cosa e' in asta, quando
+  // tocca al prossimo carico e quanti batch aspettano.
+  const ciclo = canale.nome === "Catawiki" ? await getCicloCatawiki(canale.id) : null;
+  const dataBreve = (d: Date) => new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit" }).format(d);
+  const partiCiclo: string[] = [];
+  if (ciclo) {
+    partiCiclo.push(ciclo.inAsta > 0 ? `In asta: ${ciclo.inAsta} lotti${ciclo.ultimoEsiti ? ` (aggiornato il ${dataBreve(ciclo.ultimoEsiti)})` : ""}` : "Nessun lotto in asta noto a BATCH");
+    if (ciclo.prossimoCarico) {
+      const oggi = new Date();
+      oggi.setHours(0, 0, 0, 0);
+      partiCiclo.push(ciclo.prossimoCarico <= oggi ? "Prossimo carico: ora" : `Prossimo carico: lunedì ${dataBreve(ciclo.prossimoCarico)}`);
     } else {
-      prossimoPasso = { testo: "Quando i lotti si chiudono, carica il file degli esiti dal menu ⋯." };
+      partiCiclo.push("Nessun carico ancora fatto");
     }
+    if (ciclo.pronti > 0) partiCiclo.push(`${ciclo.pronti} ${ciclo.pronti === 1 ? "batch pronto" : "batch pronti"} da caricare`);
+    if (ciclo.inBozza > 0) partiCiclo.push(`${ciclo.inBozza} in bozza`);
   }
 
   return (
@@ -144,16 +136,7 @@ export default async function CanalePubblicazionePage({
           )}
         </div>
 
-        {prossimoPasso && (
-          <div className="mb-4 flex items-center justify-between gap-3 rounded-lg border bg-muted/30 px-4 py-3 text-sm">
-            <span>{prossimoPasso.testo}</span>
-            {prossimoPasso.href && (
-              <Button asChild size="sm" variant="outline">
-                <Link href={prossimoPasso.href}>{prossimoPasso.azione}</Link>
-              </Button>
-            )}
-          </div>
-        )}
+        {ciclo && <p className="mb-4 text-sm text-muted-foreground">{partiCiclo.join(" · ")}</p>}
 
         {canale.tipo === "statico" && (
           <TabellaPortale

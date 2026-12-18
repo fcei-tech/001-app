@@ -143,20 +143,20 @@ export function ListaBatchCanale({
       )}
 
       <div className="rounded-lg border">
-      <Table>
+      <Table className="table-fixed">
         <TableHeader>
           <TableRow>
-            <TableHead className="w-10">
+            <TableHead className="w-12">
               <Checkbox
                 checked={tuttiSelezionati ? true : alcuniSelezionati ? "indeterminate" : false}
                 onCheckedChange={(v) => selezionaTutti(v === true)}
                 aria-label="Seleziona tutti"
               />
             </TableHead>
-            <TableHead>Creato il</TableHead>
-            <TableHead>Stato</TableHead>
-            <TableHead className="text-right">Lotti</TableHead>
-            <TableHead className="text-right">Azioni</TableHead>
+            <TableHead>Batch</TableHead>
+            <TableHead className="w-56">Stato</TableHead>
+            <TableHead className="w-16 text-right">Lotti</TableHead>
+            <TableHead className="w-48 text-right">Azioni</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -172,9 +172,9 @@ export function ListaBatchCanale({
                   />
                 </TableCell>
                 <TableCell className="p-0">
-                  <Link href={`/pubblicazione/${canaleId}/${r.id}`} className="block px-4 py-2">
-                    {r.nome ? <span className="font-medium">{r.nome}</span> : <>Batch #{r.id}</>}
-                    <span className="ml-2 text-xs text-muted-foreground">{r.creatoIlFormattato}</span>
+                  <Link href={`/pubblicazione/${canaleId}/${r.id}`} className="block px-4 py-2" title={r.nome ?? `Batch #${r.id}`}>
+                    <span className="block truncate font-medium">{r.nome ?? `Batch #${r.id}`}</span>
+                    <span className="block text-xs text-muted-foreground">{r.creatoIlFormattato}</span>
                   </Link>
                 </TableCell>
                 <TableCell>
@@ -194,6 +194,7 @@ export function ListaBatchCanale({
                   <div className="flex items-center justify-end gap-2">
                     <CambiaStatoBatchControl batchId={r.id} canaleId={canaleId} statoAttuale={r.stato} className="h-8 w-32" />
                     <EliminaBatchButton
+                      soloIcona
                       batchId={r.id}
                       canaleId={canaleId}
                       numeroLottiConPrenotazione={r.numeroLottiConPrenotazione}

@@ -1,6 +1,7 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { batchLotti, batchPubblicazione, canali, impostazioniApp, movimentiMagazzino, sku } from "@/db/schema";
+import { batchLotti, batchPubblicazione, canali, fotoSku, impostazioniApp, movimentiMagazzino, sku } from "@/db/schema";
+import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
 import { impegnatoSql } from "@/db/queries";
 import {
   CHIAVE_STRATEGIA_CATAWIKI,
@@ -29,16 +30,24 @@ export async function salvaStrategiaCatawiki(s: StrategiaCatawiki) {
 
 type Candidato = { id: number; codice: string; riserva: number | null; ultimo: Date | null };
 
+// Sku che sarebbero stati proposti ma non si possono caricare su Catawiki: manca il prezzo (o e' sotto la
+// soglia di importazione), l'anno o la foto. Restano fuori dalla proposta e si elencano a parte.
+export type SkuEscluso = { codice: string; mancano: ("prezzo" | "anno" | "foto")[] };
+
 // Sku liberi e usabili, dal piu' fermo al meno fermo (mai inviati per primi). Esclusi: bloccati,
 // senza disponibilita' libera, e quelli gia' dentro un batch Catawiki ancora in bozza.
-async function candidati(): Promise<Candidato[]> {
+async function candidati(): Promise<{ candidati: Candidato[]; esclusi: SkuEscluso[] }> {
   const catawiki = await db.query.canali.findFirst({ where: eq(canali.nome, "Catawiki") });
-  if (!catawiki) return [];
+  if (!catawiki) return { candidati: [], esclusi: [] };
+  const soglia = (await getRegolePrezzi()).sogliaMinimaCatawiki;
   const righe = await db
     .select({
       id: sku.id,
       codice: sku.skuCode,
       riserva: sku.riservaCatawiki,
+      prezzo: sku.prezzoCatawiki,
+      anno: sku.anno,
+      foto: sql<number>`(select count(*)::int from ${fotoSku} f where f.sku_id = "sku"."id")`,
       libero: sql<number>`coalesce((select sum(m.quantita_delta) from ${movimentiMagazzino} m where m.sku_id = "sku"."id"), 0) - ${impegnatoSql()}`,
       ultimo: sql<Date | null>`(
         select max(bp.created_at) from ${batchLotti} bl
@@ -53,8 +62,19 @@ async function candidati(): Promise<Candidato[]> {
     })
     .from(sku)
     .where(eq(sku.bloccatoVendita, false));
-  return righe
-    .filter((r) => Number(r.libero) > 0 && Number(r.inBozza) === 0)
+  const possibili = righe.filter((r) => Number(r.libero) > 0 && Number(r.inBozza) === 0);
+  const esclusi: SkuEscluso[] = [];
+  const completi = possibili.filter((r) => {
+    const mancano: SkuEscluso["mancano"] = [];
+    const prezzo = r.prezzo === null ? null : Number(r.prezzo);
+    if (prezzo === null || !Number.isFinite(prezzo) || prezzo < soglia) mancano.push("prezzo");
+    if (!r.anno || !r.anno.trim()) mancano.push("anno");
+    if (Number(r.foto) <= 0) mancano.push("foto");
+    if (mancano.length > 0) esclusi.push({ codice: r.codice, mancano });
+    return mancano.length === 0;
+  });
+  esclusi.sort((a, b) => a.codice.localeCompare(b.codice));
+  const ordinati = completi
     .map((r) => ({
       id: r.id,
       codice: r.codice,
@@ -67,6 +87,7 @@ async function candidati(): Promise<Candidato[]> {
       if (!b.ultimo) return 1;
       return a.ultimo.getTime() - b.ultimo.getTime() || a.codice.localeCompare(b.codice);
     });
+  return { candidati: ordinati, esclusi };
 }
 
 export type AnteprimaAutomatico = {
@@ -74,6 +95,7 @@ export type AnteprimaAutomatico = {
   proposti: number; // dimensione calcolata (o quella scelta)
   gratuita: number;
   standard: number;
+  esclusi: SkuEscluso[]; // liberi ma incompleti, fuori dalla proposta
 };
 
 function dividi(scelti: Candidato[], s: StrategiaCatawiki) {
@@ -84,10 +106,10 @@ function dividi(scelti: Candidato[], s: StrategiaCatawiki) {
 
 export async function anteprimaAutomatico(quanti?: number): Promise<AnteprimaAutomatico> {
   const s = await getStrategiaCatawiki();
-  const tutti = await candidati();
+  const { candidati: tutti, esclusi } = await candidati();
   const n = quanti !== undefined ? Math.max(0, Math.min(quanti, tutti.length)) : dimensioneCarico(tutti.length, s);
   const { gratuita, standard } = dividi(tutti.slice(0, n), s);
-  return { liberi: tutti.length, proposti: n, gratuita: gratuita.length, standard: standard.length };
+  return { liberi: tutti.length, proposti: n, gratuita: gratuita.length, standard: standard.length, esclusi };
 }
 
 function nomeData(d: Date): string {
@@ -100,7 +122,7 @@ export async function creaBatchAutomatici(quanti?: number): Promise<{ creati: { 
   const s = await getStrategiaCatawiki();
   const catawiki = await db.query.canali.findFirst({ where: eq(canali.nome, "Catawiki") });
   if (!catawiki) throw new Error("Canale Catawiki non trovato");
-  const tutti = await candidati();
+  const { candidati: tutti } = await candidati();
   const n = quanti !== undefined ? Math.max(0, Math.min(quanti, tutti.length)) : dimensioneCarico(tutti.length, s);
   if (n === 0) throw new Error("Non ci sono sku liberi da proporre");
   const { gratuita, standard } = dividi(tutti.slice(0, n), s);
@@ -161,4 +183,52 @@ export async function azzeraStatoLottiCatawiki(): Promise<number> {
     )
     .returning();
   return aggiornati.length;
+}
+
+// Riga "ciclo" della pagina Catawiki: cosa e' in asta (noto a BATCH), quando e' l'ultimo aggiornamento degli esiti
+// dal portale, quando tocca al prossimo carico e quanti batch aspettano. Solo informazioni, nessuna azione.
+export type CicloCatawiki = {
+  inAsta: number;
+  ultimoEsiti: Date | null;
+  prossimoCarico: Date | null; // null = nessun carico ancora fatto
+  pronti: number;
+  inBozza: number;
+};
+
+export function prossimoLunedi(da: Date, dopoSettimane: number): Date {
+  const d = new Date(da.getFullYear(), da.getMonth(), da.getDate() + dopoSettimane * 7);
+  const giorno = d.getDay(); // 0 domenica, 1 lunedi'
+  d.setDate(d.getDate() + ((8 - giorno) % 7));
+  return d;
+}
+
+export async function getCicloCatawiki(canaleId: number): Promise<CicloCatawiki> {
+  const s = await getStrategiaCatawiki();
+  const batch = await db.query.batchPubblicazione.findMany({
+    where: eq(batchPubblicazione.canaleId, canaleId),
+    columns: { id: true, nome: true, stato: true, createdAt: true },
+  });
+  const ids = batch.map((b) => b.id);
+  let inAsta = 0;
+  let ultimoEsiti: Date | null = null;
+  if (ids.length > 0) {
+    const [r] = await db
+      .select({
+        inAsta: sql<number>`count(*) filter (where ${batchLotti.esito} = 'in_asta')::int`,
+        ultimo: sql<Date | null>`max(${batchLotti.esitoAt}) filter (where ${batchLotti.esitoFonte} = 'portale')`,
+      })
+      .from(batchLotti)
+      .where(inArray(batchLotti.batchId, ids));
+    inAsta = Number(r?.inAsta ?? 0);
+    ultimoEsiti = r?.ultimo ? new Date(r.ultimo) : null;
+  }
+  const veri = batch.filter((b) => !(b.nome ?? "").startsWith("Importati dal portale"));
+  const ultimoCarico = veri.reduce<Date | null>((m, b) => (!m || b.createdAt > m ? b.createdAt : m), null);
+  return {
+    inAsta,
+    ultimoEsiti,
+    prossimoCarico: ultimoCarico ? prossimoLunedi(ultimoCarico, s.frequenzaSettimane) : null,
+    pronti: batch.filter((b) => b.stato === "confermato").length,
+    inBozza: batch.filter((b) => b.stato === "bozza").length,
+  };
 }

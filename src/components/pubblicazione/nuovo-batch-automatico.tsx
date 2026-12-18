@@ -10,7 +10,10 @@ import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { anteprimaAutomaticoAction, creaBatchAutomaticiAction } from "@/app/pubblicazione/catawiki-auto-actions";
 
-type Anteprima = { liberi: number; proposti: number; gratuita: number; standard: number };
+type Escluso = { codice: string; mancano: ("prezzo" | "anno" | "foto")[] };
+type Anteprima = { liberi: number; proposti: number; gratuita: number; standard: number; esclusi: Escluso[] };
+
+const MANCA: Record<Escluso["mancano"][number], string> = { prezzo: "prezzo", anno: "anno", foto: "foto" };
 
 export function NuovoBatchAutomatico() {
   const router = useRouter();
@@ -67,11 +70,14 @@ export function NuovoBatchAutomatico() {
           </DialogHeader>
           {anteprima ? (
             anteprima.liberi === 0 ? (
-              <p className="text-sm">Non ci sono sku liberi da proporre.</p>
+              <div className="space-y-3 text-sm">
+                <p>Non ci sono sku liberi e completi da proporre.</p>
+                <Esclusi esclusi={anteprima.esclusi} />
+              </div>
             ) : (
               <div className="space-y-3 text-sm">
                 <p>
-                  Sku liberi: <span className="font-medium">{anteprima.liberi}</span>. Ne propongo{" "}
+                  Sku liberi e completi: <span className="font-medium">{anteprima.liberi}</span>. Ne propongo{" "}
                   <span className="font-medium">{anteprima.proposti}</span>.
                 </p>
                 <ul className="space-y-1">
@@ -96,6 +102,7 @@ export function NuovoBatchAutomatico() {
                     onChange={(e) => aggiorna(e.target.value)}
                   />
                 </div>
+                <Esclusi esclusi={anteprima.esclusi} />
               </div>
             )
           ) : (
@@ -113,5 +120,24 @@ export function NuovoBatchAutomatico() {
         </DialogContent>
       </Dialog>
     </>
+  );
+}
+
+// Sku liberi ma incompleti: restano fuori dalla proposta. Elenco a scomparsa, una riga per sku.
+function Esclusi({ esclusi }: { esclusi: Escluso[] }) {
+  if (esclusi.length === 0) return null;
+  return (
+    <details className="rounded-md border px-3 py-2 text-sm">
+      <summary className="cursor-pointer">
+        {esclusi.length} {esclusi.length === 1 ? "sku escluso" : "sku esclusi"} perché incompleti
+      </summary>
+      <ul className="mt-2 max-h-40 space-y-0.5 overflow-y-auto text-xs text-muted-foreground">
+        {esclusi.map((e) => (
+          <li key={e.codice}>
+            <span className="font-medium text-foreground">{e.codice}</span> · manca {e.mancano.map((m) => MANCA[m]).join(", ")}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }

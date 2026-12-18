@@ -105,13 +105,19 @@ export function EliminaBatchDialog({
   );
 }
 
-export function EliminaBatchButton(props: Omit<PropsDialog, "aperto" | "onAperto">) {
+export function EliminaBatchButton({ soloIcona = false, ...props }: Omit<PropsDialog, "aperto" | "onAperto"> & { soloIcona?: boolean }) {
   const [aperto, setAperto] = useState(false);
   return (
     <>
-      <Button type="button" variant="outline" size="sm" onClick={() => setAperto(true)}>
-        <Trash2 /> Elimina batch
-      </Button>
+      {soloIcona ? (
+        <Button type="button" variant="outline" size="icon" className="h-8 w-8" title="Elimina batch" aria-label="Elimina batch" onClick={() => setAperto(true)}>
+          <Trash2 />
+        </Button>
+      ) : (
+        <Button type="button" variant="outline" size="sm" onClick={() => setAperto(true)}>
+          <Trash2 /> Elimina batch
+        </Button>
+      )}
       <EliminaBatchDialog {...props} aperto={aperto} onAperto={setAperto} />
     </>
   );

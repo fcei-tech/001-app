@@ -65,3 +65,31 @@ export function dimensioneCarico(liberi: number, s: StrategiaCatawiki): number {
 export function gruppoSku(riserva: number | null, s: StrategiaCatawiki): "gratuita" | "standard" {
   return riserva !== null && Number.isFinite(riserva) && riserva >= s.sogliaRiserva ? "standard" : "gratuita";
 }
+
+// Riepilogo "vivo" per la finestra Impostazioni (2026-12-18): dato il numero di sku liberi e completi di oggi,
+// dice in parole cosa succede con i numeri scritti (anche prima di salvare) e, se serve, cosa conviene cambiare.
+// Solo conti sui numeri inseriti: nessuna previsione sulle vendite.
+export type RiepilogoStrategia = {
+  carico: number; // sku del prossimo carico
+  settimaneRitorno: number; // dopo quante settimane circa uno sku torna nel carico
+  tettoAttivo: boolean; // il tetto settimanale taglia il carico
+  consigli: string[];
+};
+
+export function riepilogoStrategia(liberi: number, s: StrategiaCatawiki): RiepilogoStrategia {
+  const carico = dimensioneCarico(liberi, s);
+  const consigli: string[] = [];
+  if (carico === 0) return { carico: 0, settimaneRitorno: 0, tettoAttivo: false, consigli };
+  const teorico = Math.ceil((liberi / s.finestraSettimane) * s.frequenzaSettimane);
+  const tettoAttivo = teorico > s.tettoSkuSettimana * s.frequenzaSettimane;
+  const cicli = Math.ceil(liberi / carico);
+  const settimaneRitorno = cicli * s.frequenzaSettimane;
+  if (tettoAttivo) {
+    const serve = Math.ceil(liberi / s.finestraSettimane);
+    consigli.push(
+      `Il tetto taglia il carico: per far girare tutti i ${liberi} sku nella finestra servirebbero circa ${serve} sku a settimana, il tetto è ${s.tettoSkuSettimana}. ` +
+        `Oppure alza la finestra a ${Math.ceil(liberi / s.tettoSkuSettimana)} settimane.`
+    );
+  }
+  return { carico, settimaneRitorno, tettoAttivo, consigli };
+}
