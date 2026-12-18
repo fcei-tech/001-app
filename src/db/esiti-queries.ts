@@ -3,7 +3,8 @@
 // (e, per i lotti gia' in asta che BATCH non conosceva, un batch "Importati dal portale").
 // Regole decise: gli import non cancellano mai batch o lotti; la fonte "portale" vince su
 // "manuale" e "stima"; un venduto non torna "in asta".
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+import { vendutoApertoSql } from "./queries";
 import { db } from "./index";
 import { batchLotti, batchPubblicazione, canali, sku } from "./schema";
 import type { EsitoLotto, RigaEsito } from "@/lib/esiti-import";
@@ -126,8 +127,9 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
       }
     }
     if (!skuId) {
-      // Solo i lotti in asta chiedono aiuto: un lotto concluso e sconosciuto non ha nulla da liberare.
-      if (r.stato === "in_asta") {
+      // Chiedono aiuto i lotti in asta e i venduti (impegnano uno sku); un invenduto sconosciuto non ha
+      // nulla da liberare, e un venduto di cui non si trova nessuno sku non si puo' abbinare.
+      if (r.stato === "in_asta" || (r.stato === "venduto" && candidati.length > 0)) {
         nonAbbinate.push({
           chiave,
           riga: r.riga,
@@ -158,9 +160,9 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
       giaAssegnati.add(candidato.id);
       continue;
     }
-    // 4) sconosciuto a BATCH: solo i lotti ancora in asta vanno registrati (impegnano lo sku);
-    //    un venduto o un invenduto senza lotto non ha nulla da liberare ne' da impegnare.
-    if (r.stato === "in_asta") piano.push({ tipo: "aggiungi", riga: { ...r, sku: codice }, skuId, dalTitolo });
+    // 4) sconosciuto a BATCH: si registrano i lotti in asta e i venduti (impegnano lo sku, i venduti
+    //    finche' il pezzo non esce dal Magazzino); un invenduto senza lotto non ha nulla da liberare.
+    if (r.stato === "in_asta" || r.stato === "venduto") piano.push({ tipo: "aggiungi", riga: { ...r, sku: codice }, skuId, dalTitolo });
     else piano.push({ tipo: "nulla", riga: r, dalTitolo });
   }
   return { piano, nonAbbinate };
@@ -216,6 +218,7 @@ export async function applicaEsiti(righe: RigaEsito[], manuali: Record<string, s
             esito: p.riga.stato,
             esitoFonte: "portale",
             esitoAt: ora,
+            ...(p.riga.data ? { esitoData: new Date(p.riga.data) } : {}),
             ...(p.riga.numeroLotto ? { numeroLottoPortale: p.riga.numeroLotto } : {}),
             ...(p.riga.prezzo !== null ? { esitoPrezzo: String(p.riga.prezzo) } : {}),
           })
@@ -242,6 +245,7 @@ export async function applicaEsiti(righe: RigaEsito[], manuali: Record<string, s
           esito: p.riga.stato,
           esitoFonte: "portale",
           esitoAt: ora,
+          esitoData: p.riga.data ? new Date(p.riga.data) : null,
           numeroLottoPortale: p.riga.numeroLotto,
           esitoPrezzo: p.riga.prezzo !== null ? String(p.riga.prezzo) : null,
         });
@@ -250,4 +254,58 @@ export async function applicaEsiti(righe: RigaEsito[], manuali: Record<string, s
     }
   });
   return { aggiornati, aggiunti, nonAbbinati: nonAbbinate.length, batchImportatiId };
+}
+
+// --- Venduti da chiudere (2026-12-18) -------------------------------------------------------------
+// Lotti Catawiki venduti il cui pezzo non e' ancora uscito dal Magazzino: restano occupati (non si
+// riproporranno) finche' non registri l'uscita o non li chiudi a mano.
+export type VendutoDaChiudere = {
+  id: number;
+  codice: string;
+  titolo: string;
+  data: Date | null;
+  prezzo: number | null;
+  numeroLotto: string | null;
+};
+
+const SELEZIONE_APERTI = sql`select bl.id from ${batchLotti} bl
+  inner join ${batchPubblicazione} bp on bp.id = bl.batch_id
+  inner join ${canali} c on c.id = bp.canale_id
+  where c.nome = 'Catawiki' and bp.stato in ('confermato', 'pubblicato') and ${vendutoApertoSql()}`;
+
+export async function getVendutiDaChiudere(): Promise<VendutoDaChiudere[]> {
+  const righe = await db
+    .select({
+      id: batchLotti.id,
+      codice: sku.skuCode,
+      artista: sku.artista,
+      opera: sku.opera,
+      data: batchLotti.esitoData,
+      esitoAt: batchLotti.esitoAt,
+      prezzo: batchLotti.esitoPrezzo,
+      numero: batchLotti.numeroLottoPortale,
+    })
+    .from(batchLotti)
+    .innerJoin(sku, eq(sku.id, batchLotti.skuId))
+    .where(sql`${batchLotti.id} in (${SELEZIONE_APERTI})`);
+  return righe
+    .map((r) => ({
+      id: r.id,
+      codice: r.codice,
+      titolo: `${r.artista} - ${r.opera}`,
+      data: r.data ?? r.esitoAt,
+      prezzo: r.prezzo === null ? null : Number(r.prezzo),
+      numeroLotto: r.numero,
+    }))
+    .sort((a, b) => (a.data?.getTime() ?? 0) - (b.data?.getTime() ?? 0) || a.codice.localeCompare(b.codice));
+}
+
+// Chiude a mano ("gia' scaricato"): un solo lotto, oppure tutti quelli ancora aperti.
+export async function chiudiVenduti(ids: number[] | "tutti"): Promise<number> {
+  const ora = new Date();
+  const aperti = (await getVendutiDaChiudere()).map((v) => v.id);
+  const daChiudere = ids === "tutti" ? aperti : ids.filter((i) => aperti.includes(i));
+  if (daChiudere.length === 0) return 0;
+  await db.update(batchLotti).set({ chiusoAt: ora }).where(inArray(batchLotti.id, daChiudere));
+  return daChiudere.length;
 }

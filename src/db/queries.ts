@@ -246,6 +246,23 @@ function campiMancantiCountSql(soglia: number) {
     + (case when ${numeroFotoSql()} <= 0 then 1 else 0 end)
   )`;
 }
+// Un lotto venduto sul portale resta "occupato" finche' il pezzo non esce davvero dal Magazzino:
+// vale finche' non c'e' un'uscita (quantita negativa, esclusi i passaggi di consegna) registrata dopo la
+// data della vendita, oppure finche' non lo chiudi a mano ("gia' scaricato"). Alias lotto: bl.
+export function vendutoApertoSql() {
+  return sql`(
+    bl.esito = 'venduto'
+    and bl.chiuso_at is null
+    and not exists (
+      select 1 from ${movimentiMagazzino} mv
+      where mv.sku_id = bl.sku_id
+        and mv.quantita_delta < 0
+        and mv.causale not like 'consegna%'
+        and mv.created_at >= coalesce(bl.esito_data, bl.esito_at, bl.created_at)
+    )
+  )`;
+}
+
 
 // Equivalente dinamico di MASTER!QTY_DISPONIBILE_REALE: conta le righe
 // batch_lotti dove il batch e' confermato O pubblicato (fix 2026-09-25,
@@ -271,7 +288,7 @@ export function impegnatoSql() {
     where bl.sku_id = "sku"."id"
       and bp.stato in ('confermato', 'pubblicato')
       and c.esclusivo = true
-      and (bl.esito is null or bl.esito = 'in_asta')
+      and (bl.esito is null or bl.esito = 'in_asta' or ${vendutoApertoSql()})
       and (
         (c.tipo = 'asta_fisica' and bl.stato_riga = 'accettato')
         or (c.tipo != 'asta_fisica' and bl.stato_riga = 'attivo')

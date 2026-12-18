@@ -331,6 +331,11 @@ export const batchLotti = pgTable(
     esitoAt: timestamp("esito_at"),
     numeroLottoPortale: text("numero_lotto_portale"),
     esitoPrezzo: numeric("esito_prezzo", { precision: 10, scale: 2 }),
+    // Data in cui il lotto e' stato venduto/concluso sul portale (Catawiki: "Data di termine dell'asta").
+    // Un lotto venduto resta "occupato" finche' a Magazzino non c'e' un'uscita del pezzo dopo questa data.
+    esitoData: timestamp("esito_data"),
+    // Chiusura a mano di un venduto ("gia' scaricato"): da quel momento non occupa piu' lo sku.
+    chiusoAt: timestamp("chiuso_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
   },
   (table) => [

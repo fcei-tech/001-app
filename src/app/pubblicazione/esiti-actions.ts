@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { leggiFileEsiti, type RigaEsito } from "@/lib/esiti-import";
-import { anteprimaEsiti, applicaEsiti, type RiepilogoEsiti, type RisultatoApplica } from "@/db/esiti-queries";
+import { anteprimaEsiti, applicaEsiti, chiudiVenduti, type RiepilogoEsiti, type RisultatoApplica } from "@/db/esiti-queries";
 
 // Passo 1: legge il file e mostra il riepilogo. NON scrive nulla.
 export async function leggiEsitiAction(
@@ -42,4 +42,12 @@ export async function applicaEsitiAction(
   } catch (e) {
     return { ok: false, errore: e instanceof Error ? e.message : "Errore durante l'importazione." };
   }
+}
+
+// Chiude a mano uno o tutti i venduti ancora "da scaricare" dal Magazzino. Non tocca il Magazzino.
+export async function chiudiVendutiAction(ids: number[] | "tutti"): Promise<{ chiusi: number }> {
+  const chiusi = await chiudiVenduti(ids);
+  revalidatePath("/pubblicazione");
+  revalidatePath("/");
+  return { chiusi };
 }

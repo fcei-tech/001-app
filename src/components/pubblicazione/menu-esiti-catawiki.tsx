@@ -181,7 +181,7 @@ export function MenuEsitiCatawiki() {
                 {riepilogo.effetti.venduti > 0 && (
                   <li>
                     <span className="font-medium">{plurale(riepilogo.effetti.venduti, "sku risulta venduto", "sku risultano venduti")}.</span>{" "}
-                    Lo segno, ma il Magazzino lo scarichi tu quando parte.
+                    Lo segno e lo tengo occupato finché non lo scarichi dal Magazzino.
                   </li>
                 )}
                 {riepilogo.effetti.inAsta + riepilogo.effetti.liberati + riepilogo.effetti.venduti === 0 &&
@@ -189,7 +189,7 @@ export function MenuEsitiCatawiki() {
                 {riepilogo.nonAbbinate.length > 0 && (
                   <li>
                     <span className="font-medium">
-                      {plurale(riepilogo.nonAbbinate.length, "lotto in asta di cui non so lo sku", "lotti in asta di cui non so lo sku")}.
+                      {plurale(riepilogo.nonAbbinate.length, "lotto di cui non so lo sku", "lotti di cui non so lo sku")}.
                     </span>{" "}
                     Scrivilo qui sotto, oppure {riepilogo.nonAbbinate.length === 1 ? "lo lascio" : "li lascio"} fuori.
                   </li>

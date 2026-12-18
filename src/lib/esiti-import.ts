@@ -28,6 +28,8 @@ export type RigaEsito = {
   titolo: string | null;
   stato: EsitoLotto;
   prezzo: number | null;
+  // Data di vendita/chiusura asta, "AAAA-MM-GGTHH:MM:SS" (ora locale), se il file la riporta.
+  data: string | null;
 };
 
 export type LetturaEsiti =
@@ -77,6 +79,27 @@ function leggiStatoEsiti(v: string): EsitoLotto | null {
   return null;
 }
 
+// "2026-10-02 14:01:00", "2026/10/02", "02/10/2026 14:01": data (ora facoltativa) -> "AAAA-MM-GGTHH:MM:SS"; altrimenti null.
+// Senza ora vale fine giornata: un'uscita registrata il giorno stesso dell'asta non chiude la vendita.
+export function leggiData(v: string): string | null {
+  const t = v.trim();
+  if (!t) return null;
+  const due = (n: string) => n.padStart(2, "0");
+  let a: string, m: string, g: string, rest: string;
+  let x = /^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})(?:[ T](.*))?$/.exec(t);
+  if (x) [, a, m, g, rest = ""] = x as unknown as string[];
+  else {
+    x = /^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})(?:[ T](.*))?$/.exec(t);
+    if (!x) return null;
+    [, g, m, a, rest = ""] = x as unknown as string[];
+  }
+  const o = /^(\d{1,2}):(\d{2})(?::(\d{2}))?/.exec(rest ?? "");
+  const mese = Number(m);
+  const giorno = Number(g);
+  if (mese < 1 || mese > 12 || giorno < 1 || giorno > 31) return null;
+  return `${a}-${due(m)}-${due(g)}T${o ? `${due(o[1])}:${o[2]}:${o[3] ?? "00"}` : "23:59:59"}`;
+}
+
 function rilevaDelimitatore(testo: string): "," | ";" {
   const prima = testo.replace(/^﻿/, "").split(/\r?\n/, 1)[0] ?? "";
   return (prima.match(/;/g)?.length ?? 0) > (prima.match(/,/g)?.length ?? 0) ? ";" : ",";
@@ -86,10 +109,11 @@ function rilevaDelimitatore(testo: string): "," | ";" {
 function matriceDaFile(nome: string, byte: Uint8Array): string[][] {
   const eExcel = /\.(xlsx|xls)$/i.test(nome);
   if (eExcel) {
-    const wb = XLSX.read(byte, { type: "array" });
+    const wb = XLSX.read(byte, { type: "array", cellDates: true });
     const foglio = wb.Sheets[wb.SheetNames[0]];
     if (!foglio) return [];
-    const righe = XLSX.utils.sheet_to_json<unknown[]>(foglio, { header: 1, raw: false, defval: "" });
+    // dateNF: le date arrivano sempre come "AAAA-MM-GG HH:MM:SS", mai nel formato americano della cella.
+    const righe = XLSX.utils.sheet_to_json<unknown[]>(foglio, { header: 1, raw: false, defval: "", dateNF: "yyyy-mm-dd hh:mm:ss" });
     return righe.map((r) => r.map((c) => pulisci(c)));
   }
   const testo = new TextDecoder("utf-8").decode(byte);
@@ -122,6 +146,7 @@ export function leggiFileEsiti(nomeFile: string, byte: Uint8Array): LetturaEsiti
     const iLotto = colonna(h, (n) => n === "numerolotto" || n === "lotto" || n === "numerooggetto" || n === "idlotto");
     const iPrezzo = colonna(h, (n) => n === "prezzo" || n === "importo");
     const iTitolo = colonna(h, (n) => n === "titolo" || n === "nome");
+    const iData = colonna(h, (n) => n === "data" || n === "datavendita" || n === "datachiusura");
     const righe: RigaEsito[] = [];
     let scartate = 0;
     corpo.forEach((r, i) => {
@@ -139,6 +164,7 @@ export function leggiFileEsiti(nomeFile: string, byte: Uint8Array): LetturaEsiti
         titolo: iTitolo >= 0 ? pulisci(r[iTitolo]) || null : null,
         stato,
         prezzo: iPrezzo >= 0 ? leggiNumeroTollerante(pulisci(r[iPrezzo])) : null,
+        data: iData >= 0 ? leggiData(pulisci(r[iData])) : null,
       });
     });
     return { ok: true, formato: "esiti", righe, scartate };
@@ -157,6 +183,8 @@ export function leggiFileEsiti(nomeFile: string, byte: Uint8Array): LetturaEsiti
   const iOrdine = colonna(h, (n) => n.includes("statodellordine") || n.includes("orderstatus"));
   const iMotivi = colonna(h, (n) => n.includes("motividellannullamento") || n.includes("annullament") || n.includes("cancellation"));
   const iPrezzo = colonna(h, (n) => n.includes("offertapiualta") || n.includes("offertapiu") || n.includes("highestbid"));
+  // Data di vendita = fine dell'asta ("Data di termine dell'asta").
+  const iData = colonna(h, (n) => n.includes("dataditermine"), (n) => n.includes("auctionenddate") || n.includes("enddate"));
   if (iLotto < 0 && iEtichetta < 0) {
     return {
       ok: false,
@@ -190,6 +218,7 @@ export function leggiFileEsiti(nomeFile: string, byte: Uint8Array): LetturaEsiti
       titolo: iTitolo >= 0 ? pulisci(r[iTitolo]) || null : null,
       stato: nonVenduto ? "non_venduto" : "venduto",
       prezzo: iPrezzo >= 0 ? leggiNumeroTollerante(pulisci(r[iPrezzo])) : null,
+      data: iData >= 0 ? leggiData(pulisci(r[iData])) : null,
     });
   });
   return { ok: true, formato: "ordini", righe, scartate };

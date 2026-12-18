@@ -19,6 +19,8 @@ import { ListaBatchCanale, type RigaBatch } from "@/components/pubblicazione/lis
 import { BarraCanale } from "@/components/pubblicazione/barra-canale";
 import { NuovoBatchAutomatico } from "@/components/pubblicazione/nuovo-batch-automatico";
 import { getCicloCatawiki } from "@/db/catawiki-strategia-queries";
+import { getVendutiDaChiudere } from "@/db/esiti-queries";
+import { VendutiDaChiudere } from "@/components/pubblicazione/venduti-da-chiudere";
 import { MenuEsitiCatawiki } from "@/components/pubblicazione/menu-esiti-catawiki";
 
 function formatData(d: Date) {
@@ -66,6 +68,7 @@ export default async function CanalePubblicazionePage({
   // Riga "ciclo" (solo Catawiki): solo informazioni, nessun pulsante. Dice cosa e' in asta, quando
   // tocca al prossimo carico e quanti batch aspettano.
   const ciclo = canale.nome === "Catawiki" ? await getCicloCatawiki(canale.id) : null;
+  const venduti = canale.nome === "Catawiki" ? await getVendutiDaChiudere() : [];
   const dataBreve = (d: Date) => new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit" }).format(d);
   const partiCiclo: string[] = [];
   if (ciclo) {
@@ -137,6 +140,17 @@ export default async function CanalePubblicazionePage({
         </div>
 
         {ciclo && <p className="mb-4 text-sm text-muted-foreground">{partiCiclo.join(" · ")}</p>}
+        {venduti.length > 0 && (
+          <VendutiDaChiudere
+            righe={venduti.map((v) => ({
+              id: v.id,
+              codice: v.codice,
+              titolo: v.titolo,
+              dataTesto: v.data ? dataBreve(v.data) : "",
+              prezzoTesto: v.prezzo !== null ? `${v.prezzo} €` : "",
+            }))}
+          />
+        )}
 
         {canale.tipo === "statico" && (
           <TabellaPortale
