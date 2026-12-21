@@ -1,13 +1,16 @@
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { batchLotti, batchPubblicazione, canali, fotoSku, impostazioniApp, movimentiMagazzino, sku } from "@/db/schema";
+import { batchLotti, batchPubblicazione, canali, fotoSku, impostazioniApp, movimentiMagazzino, sku, skuTag, tag } from "@/db/schema";
 import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
 import { impegnatoSql } from "@/db/queries";
 import {
   CHIAVE_STRATEGIA_CATAWIKI,
-  dimensioneCarico,
-  gruppoSku,
+  componiAdattiva,
+  componiMassiva,
   normalizzaStrategia,
+  type CandidatoCatawiki,
+  type Fascia,
+  type Scelto,
   type StrategiaCatawiki,
 } from "@/lib/catawiki-strategia";
 
@@ -28,18 +31,31 @@ export async function salvaStrategiaCatawiki(s: StrategiaCatawiki) {
     .onConflictDoUpdate({ target: impostazioniApp.chiave, set: { valore, updatedAt: new Date() } });
 }
 
-type Candidato = { id: number; codice: string; riserva: number | null; ultimo: Date | null };
-
 // Sku che sarebbero stati proposti ma non si possono caricare su Catawiki: manca il prezzo (o e' sotto la
 // soglia di importazione), l'anno o la foto. Restano fuori dalla proposta e si elencano a parte.
 export type SkuEscluso = { codice: string; mancano: ("prezzo" | "anno" | "foto")[] };
 
-// Sku liberi e usabili, dal piu' fermo al meno fermo (mai inviati per primi). Esclusi: bloccati,
-// senza disponibilita' libera, e quelli gia' dentro un batch Catawiki ancora in bozza.
-async function candidati(): Promise<{ candidati: Candidato[]; esclusi: SkuEscluso[] }> {
+export type ModoAutomatico = "massiva" | "adattiva";
+
+// Lotti Catawiki "in coda" = in asta o inviati senza esito noto (batch Pronti/Inviati). Un lotto in bozza non e'
+// ancora in coda ma occupa il suo posto: per questo si conta a parte.
+const IN_CODA = sql`(bp.stato in ('confermato', 'pubblicato') and bl.stato_riga = 'attivo' and (bl.esito is null or bl.esito = 'in_asta'))`;
+
+// Sku usabili, con tutto quello che serve a comporre il batch. Esclusi: bloccati, senza pezzi liberi, gia' dentro un
+// batch Catawiki in bozza, incompleti (prezzo, anno, foto). Le regole di margine e riposo stanno in componiMassiva /
+// componiAdattiva (modulo puro).
+async function candidati(s: StrategiaCatawiki): Promise<{ candidati: CandidatoCatawiki[]; esclusi: SkuEscluso[]; codaTotale: number }> {
   const catawiki = await db.query.canali.findFirst({ where: eq(canali.nome, "Catawiki") });
-  if (!catawiki) return { candidati: [], esclusi: [] };
+  if (!catawiki) return { candidati: [], esclusi: [], codaTotale: 0 };
   const soglia = (await getRegolePrezzi()).sogliaMinimaCatawiki;
+  const lottiSku = (extra: ReturnType<typeof sql>) => sql`
+    from ${batchLotti} bl
+    inner join ${batchPubblicazione} bp on bp.id = bl.batch_id
+    where bl.sku_id = "sku"."id" and bp.canale_id = ${catawiki.id} and ${extra}`;
+  const conTag = (nome: string) => sql<boolean>`exists (
+    select 1 from ${skuTag} st inner join ${tag} tg on tg.id = st.tag_id
+    where st.sku_id = "sku"."id" and lower(tg.nome) = lower(${nome})
+  )`;
   const righe = await db
     .select({
       id: sku.id,
@@ -49,16 +65,14 @@ async function candidati(): Promise<{ candidati: Candidato[]; esclusi: SkuEsclus
       anno: sku.anno,
       foto: sql<number>`(select count(*)::int from ${fotoSku} f where f.sku_id = "sku"."id")`,
       libero: sql<number>`coalesce((select sum(m.quantita_delta) from ${movimentiMagazzino} m where m.sku_id = "sku"."id"), 0) - ${impegnatoSql()}`,
-      ultimo: sql<Date | null>`(
-        select max(bp.created_at) from ${batchLotti} bl
-        inner join ${batchPubblicazione} bp on bp.id = bl.batch_id
-        where bl.sku_id = "sku"."id" and bp.canale_id = ${catawiki.id}
-      )`,
-      inBozza: sql<number>`(
-        select count(*)::int from ${batchLotti} bl
-        inner join ${batchPubblicazione} bp on bp.id = bl.batch_id
-        where bl.sku_id = "sku"."id" and bp.canale_id = ${catawiki.id} and bp.stato = 'bozza'
-      )`,
+      ultimo: sql<Date | null>`(select max(bp.created_at) ${lottiSku(sql`true`)})`,
+      inBozza: sql<number>`(select count(*)::int ${lottiSku(sql`bp.stato = 'bozza'`)})`,
+      inCoda: sql<number>`(select count(*)::int ${lottiSku(IN_CODA)})`,
+      ultimaChiusura: sql<Date | null>`(select max(coalesce(bl.esito_data, bl.esito_at)) ${lottiSku(sql`bl.esito in ('venduto', 'non_venduto', 'scaduto')`)})`,
+      vendute: sql<number>`(select count(*)::int ${lottiSku(sql`bl.esito = 'venduto'`)})`,
+      mediana: sql<number | null>`(select percentile_cont(0.5) within group (order by bl.esito_prezzo) ${lottiSku(sql`bl.esito = 'venduto' and bl.esito_prezzo is not null`)})`,
+      senzaRiserva: conTag(s.tagSenzaRiserva),
+      prova: conTag(s.tagProva),
     })
     .from(sku)
     .where(eq(sku.bloccatoVendita, false));
@@ -74,78 +88,113 @@ async function candidati(): Promise<{ candidati: Candidato[]; esclusi: SkuEsclus
     return mancano.length === 0;
   });
   esclusi.sort((a, b) => a.codice.localeCompare(b.codice));
-  const ordinati = completi
-    .map((r) => ({
+  const [coda] = await db
+    .select({
+      n: sql<number>`count(*) filter (where (${batchPubblicazione.stato} in ('confermato', 'pubblicato') and ${batchLotti.statoRiga} = 'attivo' and (${batchLotti.esito} is null or ${batchLotti.esito} = 'in_asta')) or ${batchPubblicazione.stato} = 'bozza')::int`,
+    })
+    .from(batchLotti)
+    .innerJoin(batchPubblicazione, eq(batchPubblicazione.id, batchLotti.batchId))
+    .where(eq(batchPubblicazione.canaleId, catawiki.id));
+  const data = (v: unknown) => (v ? new Date(v as string | Date) : null);
+  return {
+    candidati: completi.map((r) => ({
       id: r.id,
       codice: r.codice,
       riserva: r.riserva === null ? null : Number(r.riserva),
-      ultimo: r.ultimo ? new Date(r.ultimo) : null,
-    }))
-    .sort((a, b) => {
-      if (!a.ultimo && !b.ultimo) return a.codice.localeCompare(b.codice);
-      if (!a.ultimo) return -1;
-      if (!b.ultimo) return 1;
-      return a.ultimo.getTime() - b.ultimo.getTime() || a.codice.localeCompare(b.codice);
-    });
-  return { candidati: ordinati, esclusi };
+      libero: Number(r.libero),
+      inCoda: Number(r.inCoda),
+      ultimo: data(r.ultimo),
+      ultimaChiusura: data(r.ultimaChiusura),
+      vendute: Number(r.vendute),
+      mediana: r.mediana === null ? null : Number(r.mediana),
+      senzaRiserva: Boolean(r.senzaRiserva),
+      prova: Boolean(r.prova),
+    })),
+    esclusi,
+    codaTotale: Number(coda?.n ?? 0),
+  };
 }
 
 export type AnteprimaAutomatico = {
-  liberi: number;
-  proposti: number; // dimensione calcolata (o quella scelta)
+  modo: ModoAutomatico;
+  liberi: number; // sku usabili (liberi e completi)
+  proposti: number;
   gratuita: number;
   standard: number;
+  senzaRiserva: number;
+  perFascia: Record<Fascia, number>;
+  posti: number; // adattiva: posti da riempire
+  coda: number; // adattiva: lotti gia' in coda o in bozza
+  codaAggiornataIl: string | null; // ultimo caricamento del file coda (esiti dal portale), ISO
   esclusi: SkuEscluso[]; // liberi ma incompleti, fuori dalla proposta
 };
 
-function dividi(scelti: Candidato[], s: StrategiaCatawiki) {
-  const gratuita = scelti.filter((c) => gruppoSku(c.riserva, s) === "gratuita");
-  const standard = scelti.filter((c) => gruppoSku(c.riserva, s) === "standard");
-  return { gratuita, standard };
+async function comporre(modo: ModoAutomatico, quanti?: number) {
+  const s = await getStrategiaCatawiki();
+  const { candidati: tutti, esclusi, codaTotale } = await candidati(s);
+  const comp = modo === "massiva" ? componiMassiva(tutti, s) : componiAdattiva(tutti, s, codaTotale, new Date(), quanti);
+  return { s, tutti, esclusi, comp };
 }
 
-export async function anteprimaAutomatico(quanti?: number): Promise<AnteprimaAutomatico> {
-  const s = await getStrategiaCatawiki();
-  const { candidati: tutti, esclusi } = await candidati();
-  const n = quanti !== undefined ? Math.max(0, Math.min(quanti, tutti.length)) : dimensioneCarico(tutti.length, s);
-  const { gratuita, standard } = dividi(tutti.slice(0, n), s);
-  return { liberi: tutti.length, proposti: n, gratuita: gratuita.length, standard: standard.length, esclusi };
+async function ultimoCaricamentoCoda(): Promise<string | null> {
+  const catawiki = await db.query.canali.findFirst({ where: eq(canali.nome, "Catawiki") });
+  if (!catawiki) return null;
+  const [r] = await db
+    .select({ ultimo: sql<Date | null>`max(${batchLotti.esitoAt}) filter (where ${batchLotti.esitoFonte} = 'portale')` })
+    .from(batchLotti)
+    .innerJoin(batchPubblicazione, eq(batchPubblicazione.id, batchLotti.batchId))
+    .where(eq(batchPubblicazione.canaleId, catawiki.id));
+  return r?.ultimo ? new Date(r.ultimo).toISOString() : null;
+}
+
+export async function anteprimaAutomatico(modo: ModoAutomatico, quanti?: number): Promise<AnteprimaAutomatico> {
+  const { tutti, esclusi, comp } = await comporre(modo, quanti);
+  return {
+    modo,
+    liberi: tutti.length,
+    proposti: comp.scelti.length,
+    gratuita: comp.gratuita.length,
+    standard: comp.standard.length,
+    senzaRiserva: comp.senzaRiserva.length,
+    perFascia: comp.perFascia,
+    posti: comp.posti,
+    coda: comp.coda,
+    codaAggiornataIl: await ultimoCaricamentoCoda(),
+    esclusi,
+  };
 }
 
 function nomeData(d: Date): string {
   return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
 }
 
-// Crea fino a DUE batch in bozza: "gratuita" (riserva portata alla soglia, spedizione gratuita) e
-// "standard" (spedizione standard). Un batch ha un solo codice di spedizione, per questo due.
-export async function creaBatchAutomatici(quanti?: number): Promise<{ creati: { id: number; nome: string; lotti: number }[]; canaleId: number }> {
-  const s = await getStrategiaCatawiki();
+// Crea fino a TRE batch in bozza: "gratuita" (riserva portata alla soglia, spedizione gratuita), "standard"
+// (spedizione standard) e "senza riserva" (solo adattiva, spedizione standard, nessuna riserva). Un batch ha un
+// solo codice di spedizione e una sola regola di riserva, per questo piu' batch. Il codice sku va nell'etichetta
+// di ogni lotto (colonna "Your Reference Number") in tutte le modalita': lo fa l'export, non cambia qui.
+export async function creaBatchAutomatici(modo: ModoAutomatico, quanti?: number): Promise<{ creati: { id: number; nome: string; lotti: number }[]; canaleId: number }> {
   const catawiki = await db.query.canali.findFirst({ where: eq(canali.nome, "Catawiki") });
   if (!catawiki) throw new Error("Canale Catawiki non trovato");
-  const { candidati: tutti } = await candidati();
-  const n = quanti !== undefined ? Math.max(0, Math.min(quanti, tutti.length)) : dimensioneCarico(tutti.length, s);
-  if (n === 0) throw new Error("Non ci sono sku liberi da proporre");
-  const { gratuita, standard } = dividi(tutti.slice(0, n), s);
+  const { s, comp } = await comporre(modo, quanti);
+  if (comp.scelti.length === 0) {
+    throw new Error(modo === "adattiva" && comp.posti === 0 ? "La coda è già piena: non ci sono posti da riempire" : "Non ci sono sku da proporre");
+  }
   const oggi = nomeData(new Date());
   const creati: { id: number; nome: string; lotti: number }[] = [];
 
   await db.transaction(async (tx) => {
-    const crea = async (gruppo: Candidato[], tipo: "gratuita" | "standard") => {
+    const crea = async (gruppo: Scelto[], tipo: "gratuita" | "standard" | "senza riserva") => {
       if (gruppo.length === 0) return;
-      const nome = `Catawiki ${oggi} · ${tipo}`;
-      const [b] = await tx
-        .insert(batchPubblicazione)
-        .values({
-          canaleId: catawiki.id,
-          nome,
-          impostazioniBatch:
-            tipo === "gratuita"
-              ? { profiloSpedizione: s.spedizioneGratuita, riservaMinimaAttiva: true, riservaMinimaValore: s.sogliaRiserva }
-              : { profiloSpedizione: s.spedizioneStandard, riservaMinimaAttiva: false, riservaMinimaValore: s.sogliaRiserva },
-        })
-        .returning();
+      const nome = `Catawiki ${oggi} · ${modo} · ${tipo}`;
+      const impostazioniBatch =
+        tipo === "gratuita"
+          ? { profiloSpedizione: s.spedizioneGratuita, riservaMinimaAttiva: true, riservaMinimaValore: s.sogliaRiserva }
+          : tipo === "standard"
+            ? { profiloSpedizione: s.spedizioneStandard, riservaMinimaAttiva: false, riservaMinimaValore: s.sogliaRiserva }
+            : { profiloSpedizione: s.spedizioneStandard, riservaAttiva: false, riservaMinimaAttiva: false, riservaMinimaValore: s.sogliaRiserva };
+      const [b] = await tx.insert(batchPubblicazione).values({ canaleId: catawiki.id, nome, impostazioniBatch }).returning();
       await tx.insert(batchLotti).values(
-        gruppo.map((c) => ({
+        gruppo.map(({ c }) => ({
           batchId: b.id,
           skuId: c.id,
           statoRiga: "attivo" as const,
@@ -155,8 +204,9 @@ export async function creaBatchAutomatici(quanti?: number): Promise<{ creati: { 
       );
       creati.push({ id: b.id, nome, lotti: gruppo.length });
     };
-    await crea(gratuita, "gratuita");
-    await crea(standard, "standard");
+    await crea(comp.gratuita, "gratuita");
+    await crea(comp.standard, "standard");
+    await crea(comp.senzaRiserva, "senza riserva");
   });
   return { creati, canaleId: catawiki.id };
 }

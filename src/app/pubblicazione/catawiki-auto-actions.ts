@@ -7,6 +7,7 @@ import {
   creaBatchAutomatici,
   getStrategiaCatawiki,
   salvaStrategiaCatawiki,
+  type ModoAutomatico,
 } from "@/db/catawiki-strategia-queries";
 import { normalizzaStrategia, type StrategiaCatawiki } from "@/lib/catawiki-strategia";
 
@@ -19,13 +20,13 @@ export async function salvaStrategiaAction(valori: StrategiaCatawiki) {
   return normalizzaStrategia(valori);
 }
 
-export async function anteprimaAutomaticoAction(quanti?: number) {
-  return anteprimaAutomatico(quanti);
+export async function anteprimaAutomaticoAction(modo: ModoAutomatico, quanti?: number) {
+  return anteprimaAutomatico(modo, quanti);
 }
 
-export async function creaBatchAutomaticiAction(quanti?: number) {
+export async function creaBatchAutomaticiAction(modo: ModoAutomatico, quanti?: number) {
   try {
-    const r = await creaBatchAutomatici(quanti);
+    const r = await creaBatchAutomatici(modo, quanti);
     revalidatePath(`/pubblicazione/${r.canaleId}`);
     return { ok: true as const, creati: r.creati, canaleId: r.canaleId };
   } catch (e) {

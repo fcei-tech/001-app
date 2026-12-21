@@ -1,31 +1,54 @@
 "use client";
 
-// "Nuovo batch automatico" (Catawiki, 2026-12-17): propone gli sku per rotazione (prima i mai inviati,
-// poi i fermi da piu' tempo) e crea fino a DUE batch in bozza: spedizione gratuita (riserva portata a
-// 100) e spedizione standard. Poi si lavora come su un batch normale: togli o aggiungi sku a mano.
+// "Nuovo batch automatico" (Catawiki). Le modalita' sono tre: la manuale e' il pulsante "Nuovo batch" accanto;
+// qui ci sono le altre due.
+//  - Massiva: tutto il magazzino disponibile in una volta (un lotto per sku). Di solito una volta al mese, dopo
+//    aver caricato il file coda ("Carica situazione attuale" nel menu ⋯).
+//  - Adattiva: riempie i posti che restano rispetto alla coda, ogni due settimane circa.
+// I batch restano in bozza: si puo' togliere o aggiungere sku prima di confermare.
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { anteprimaAutomaticoAction, creaBatchAutomaticiAction } from "@/app/pubblicazione/catawiki-auto-actions";
+import { ETICHETTE_FASCIA, type Fascia } from "@/lib/catawiki-strategia";
 
+type Modo = "massiva" | "adattiva";
 type Escluso = { codice: string; mancano: ("prezzo" | "anno" | "foto")[] };
-type Anteprima = { liberi: number; proposti: number; gratuita: number; standard: number; esclusi: Escluso[] };
+type Anteprima = {
+  modo: Modo;
+  liberi: number;
+  proposti: number;
+  gratuita: number;
+  standard: number;
+  senzaRiserva: number;
+  perFascia: Record<Fascia, number>;
+  posti: number;
+  coda: number;
+  codaAggiornataIl: string | null;
+  esclusi: Escluso[];
+};
 
 const MANCA: Record<Escluso["mancano"][number], string> = { prezzo: "prezzo", anno: "anno", foto: "foto" };
+const ORDINE_FASCE: Fascia[] = ["senzaRiserva", "alto", "campione", "media", "prova", "resto"];
+
+function dataBreve(iso: string): string {
+  return new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit" }).format(new Date(iso));
+}
 
 export function NuovoBatchAutomatico() {
   const router = useRouter();
   const [aperto, setAperto] = useState(false);
+  const [modo, setModo] = useState<Modo>("adattiva");
   const [anteprima, setAnteprima] = useState<Anteprima | null>(null);
   const [quanti, setQuanti] = useState("");
   const [errore, setErrore] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  function carica(q?: number) {
+  function carica(m: Modo, q?: number) {
     start(async () => {
-      setAnteprima(await anteprimaAutomaticoAction(q));
+      setAnteprima(await anteprimaAutomaticoAction(m, q));
     });
   }
 
@@ -34,20 +57,28 @@ export function NuovoBatchAutomatico() {
     setErrore(null);
     setQuanti("");
     setAnteprima(null);
-    carica();
+    carica(modo);
+  }
+
+  function scegliModo(m: Modo) {
+    setModo(m);
+    setQuanti("");
+    setErrore(null);
+    setAnteprima(null);
+    carica(m);
   }
 
   function aggiorna(v: string) {
     setQuanti(v);
     const n = Number(v);
-    if (v.trim() !== "" && Number.isFinite(n) && n >= 0) carica(Math.floor(n));
-    else if (v.trim() === "") carica();
+    if (v.trim() !== "" && Number.isFinite(n) && n >= 0) carica(modo, Math.floor(n));
+    else if (v.trim() === "") carica(modo);
   }
 
   function conferma() {
-    const n = quanti.trim() === "" ? undefined : Math.floor(Number(quanti));
+    const n = modo === "adattiva" && quanti.trim() !== "" ? Math.floor(Number(quanti)) : undefined;
     start(async () => {
-      const r = await creaBatchAutomaticiAction(n);
+      const r = await creaBatchAutomaticiAction(modo, n);
       if (!r.ok) {
         setErrore(r.errore);
         return;
@@ -66,20 +97,43 @@ export function NuovoBatchAutomatico() {
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
             <DialogTitle>Nuovo batch automatico</DialogTitle>
-            <DialogDescription>Scelgo gli sku fermi da più tempo. I batch restano in bozza: puoi togliere o aggiungere sku prima di confermare.</DialogDescription>
+            <DialogDescription>I batch restano in bozza: puoi togliere o aggiungere sku prima di confermare.</DialogDescription>
           </DialogHeader>
-          {anteprima ? (
-            anteprima.liberi === 0 ? (
+          <div className="flex gap-2">
+            <Button type="button" size="sm" variant={modo === "adattiva" ? "default" : "outline"} onClick={() => scegliModo("adattiva")} disabled={pending}>
+              Adattiva
+            </Button>
+            <Button type="button" size="sm" variant={modo === "massiva" ? "default" : "outline"} onClick={() => scegliModo("massiva")} disabled={pending}>
+              Massiva
+            </Button>
+          </div>
+          <p className="text-sm text-muted-foreground">
+            {modo === "adattiva"
+              ? "Riempie i posti che restano rispetto alla coda, senza ripetere sku già in coda."
+              : "Tutto il magazzino disponibile, un lotto per sku. Prima carica il file coda."}
+          </p>
+          {anteprima && anteprima.modo === modo ? (
+            anteprima.proposti === 0 ? (
               <div className="space-y-3 text-sm">
-                <p>Non ci sono sku liberi e completi da proporre.</p>
+                <p>
+                  {modo === "adattiva" && anteprima.posti === 0
+                    ? "La coda è già piena: non ci sono posti da riempire."
+                    : "Non ci sono sku da proporre."}
+                </p>
                 <Esclusi esclusi={anteprima.esclusi} />
               </div>
             ) : (
               <div className="space-y-3 text-sm">
-                <p>
-                  Sku liberi e completi: <span className="font-medium">{anteprima.liberi}</span>. Ne propongo{" "}
-                  <span className="font-medium">{anteprima.proposti}</span>.
-                </p>
+                {modo === "adattiva" ? (
+                  <p>
+                    In coda o in bozza: <span className="font-medium">{anteprima.coda}</span> lotti. Posti da riempire:{" "}
+                    <span className="font-medium">{anteprima.posti}</span>. Ne propongo <span className="font-medium">{anteprima.proposti}</span>.
+                  </p>
+                ) : (
+                  <p>
+                    Sku con pezzi liberi a sufficienza: <span className="font-medium">{anteprima.proposti}</span>.
+                  </p>
+                )}
                 <ul className="space-y-1">
                   <li>
                     <span className="font-medium">{anteprima.gratuita}</span> con spedizione gratuita (riserva 100)
@@ -87,21 +141,40 @@ export function NuovoBatchAutomatico() {
                   <li>
                     <span className="font-medium">{anteprima.standard}</span> con spedizione standard
                   </li>
+                  {anteprima.senzaRiserva > 0 && (
+                    <li>
+                      <span className="font-medium">{anteprima.senzaRiserva}</span> senza riserva
+                    </li>
+                  )}
                 </ul>
-                <div className="flex items-center gap-2">
-                  <label htmlFor="quanti-auto" className="text-muted-foreground">
-                    Vuoi un altro numero?
-                  </label>
-                  <Input
-                    id="quanti-auto"
-                    type="number"
-                    min={1}
-                    className="h-8 w-24"
-                    value={quanti}
-                    placeholder={String(anteprima.proposti)}
-                    onChange={(e) => aggiorna(e.target.value)}
-                  />
-                </div>
+                {modo === "adattiva" && (
+                  <p className="text-xs text-muted-foreground">
+                    {ORDINE_FASCE.filter((f) => anteprima.perFascia[f] > 0)
+                      .map((f) => `${anteprima.perFascia[f]} ${ETICHETTE_FASCIA[f]}`)
+                      .join(" · ")}
+                  </p>
+                )}
+                {modo === "adattiva" && (
+                  <div className="flex items-center gap-2">
+                    <label htmlFor="quanti-auto" className="text-muted-foreground">
+                      Vuoi un altro numero di posti?
+                    </label>
+                    <Input
+                      id="quanti-auto"
+                      type="number"
+                      min={1}
+                      className="h-8 w-24"
+                      value={quanti}
+                      placeholder={String(anteprima.posti)}
+                      onChange={(e) => aggiorna(e.target.value)}
+                    />
+                  </div>
+                )}
+                <p className="text-xs text-muted-foreground">
+                  {anteprima.codaAggiornataIl
+                    ? `Coda letta dal portale il ${dataBreve(anteprima.codaAggiornataIl)}.`
+                    : "Nessun file coda ancora caricato: BATCH non sa cosa è in asta."}
+                </p>
                 <Esclusi esclusi={anteprima.esclusi} />
               </div>
             )
@@ -113,7 +186,7 @@ export function NuovoBatchAutomatico() {
             <Button type="button" variant="outline" onClick={() => setAperto(false)} disabled={pending}>
               Annulla
             </Button>
-            <Button type="button" onClick={conferma} disabled={pending || !anteprima || anteprima.proposti === 0}>
+            <Button type="button" onClick={conferma} disabled={pending || !anteprima || anteprima.modo !== modo || anteprima.proposti === 0}>
               {pending ? "Un attimo…" : "Crea i batch"}
             </Button>
           </DialogFooter>
