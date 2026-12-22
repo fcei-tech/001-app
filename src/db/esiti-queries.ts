@@ -7,6 +7,7 @@ import { eq, inArray, sql } from "drizzle-orm";
 import { vendutoApertoSql } from "./queries";
 import { db } from "./index";
 import { batchLotti, batchPubblicazione, canali, sku } from "./schema";
+import { normalizzaArtistaCatawiki } from "@/lib/catawiki-config";
 import type { EsitoLotto, RigaEsito } from "@/lib/esiti-import";
 
 export type RigaNonAbbinata = {
@@ -56,11 +57,14 @@ async function caricaMappe() {
   // Titolo Catawiki = "artista - opera": stessa stringa di artista e opera dello sku, senza accenti ne' simboli.
   const perTitolo = new Map<string, { id: number; codice: string }[]>();
   for (const s of righeSku) {
-    const k = normTitolo(`${s.artista}${s.opera}`);
-    if (!k) continue;
-    const l = perTitolo.get(k) ?? [];
-    l.push({ id: s.id, codice: s.codice });
-    perTitolo.set(k, l);
+    // Su Catawiki l'artista generico (Anonimo, Sconosciuto...) diventa "Anonymous": si prova anche quella forma.
+    const chiavi = new Set([normTitolo(`${s.artista}${s.opera}`), normTitolo(`${normalizzaArtistaCatawiki(s.artista)}${s.opera}`)]);
+    for (const k of chiavi) {
+      if (!k) continue;
+      const l = perTitolo.get(k) ?? [];
+      l.push({ id: s.id, codice: s.codice });
+      perTitolo.set(k, l);
+    }
   }
   const lotti = await db
     .select({
