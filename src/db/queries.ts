@@ -246,20 +246,22 @@ function campiMancantiCountSql(soglia: number) {
     + (case when ${numeroFotoSql()} <= 0 then 1 else 0 end)
   )`;
 }
-// Un lotto venduto sul portale resta "occupato" finche' il pezzo e' ancora in giacenza a Magazzino.
-// Si chiude da solo quando: la giacenza dello sku e' 0 (o meno), oppure c'e' un'uscita (quantita negativa,
-// esclusi i passaggi di consegna) registrata dopo la data della vendita; oppure a mano (chiuso_at). Alias lotto: bl.
+// Un lotto venduto (e pagato) sul portale occupa UN pezzo dello sku finche' il pezzo e' ancora in giacenza a Magazzino.
+// Regola (2026-12-22): si libera da solo al primo aggiornamento di FP/CV fatto DOPO la vendita (data della vendita
+// piu' vecchia dell'ultimo import FP/CV), oppure se la giacenza dello sku e' 0 (o meno), oppure a mano (chiuso_at).
+// Non si deduce piu' dalle uscite: un aggiornamento FP/CV porta solo la differenza netta, e non dice cosa e' uscito.
+// L'ultimo import e' in impostazioni_app ("ultimo_import_fpcv"); se manca, si usa l'ultima "vendita_esterna" registrata
+// da un import. Alias lotto: bl.
+export const CHIAVE_ULTIMO_IMPORT_FPCV = "ultimo_import_fpcv";
 export function vendutoApertoSql() {
   return sql`(
     bl.esito = 'venduto'
     and bl.chiuso_at is null
     and coalesce((select sum(ms.quantita_delta) from ${movimentiMagazzino} ms where ms.sku_id = bl.sku_id), 0) > 0
-    and not exists (
-      select 1 from ${movimentiMagazzino} mv
-      where mv.sku_id = bl.sku_id
-        and mv.quantita_delta < 0
-        and mv.causale not like 'consegna%'
-        and mv.created_at >= coalesce(bl.esito_data, bl.esito_at, bl.created_at)
+    and coalesce(bl.esito_data, bl.esito_at, bl.created_at) > coalesce(
+      (select (ia.valore->>'at')::timestamp from impostazioni_app ia where ia.chiave = 'ultimo_import_fpcv'),
+      (select max(mv.created_at) from ${movimentiMagazzino} mv where mv.causale = 'vendita_esterna'),
+      '-infinity'::timestamp
     )
   )`;
 }

@@ -19,6 +19,8 @@ export type RigaNonAbbinata = {
   motivo: string;
   // Sku possibili quando il titolo corrisponde a piu' sku (misure o supporti diversi).
   candidati: string[];
+  // Per ogni candidato: codice, misura e supporto, cosi' si sceglie guardando (2026-12-22).
+  dettaglioCandidati: { codice: string; misura: string; supporto: string }[];
 };
 
 export type RiepilogoEsiti = {
@@ -49,20 +51,28 @@ function normTitolo(s: string): string {
     .replace(/[^a-z0-9]/g, "");
 }
 
+// "70.0" x "100.0" -> "70x100" (cm). Vuoto se manca una delle due misure.
+function misuraSku(larghezza: string | null, altezza: string | null): string {
+  const num = (v: string | null) => (v === null || v === "" || !Number.isFinite(Number(v)) ? "" : String(Number(v)));
+  const l = num(larghezza);
+  const a = num(altezza);
+  return l && a ? `${l}x${a}` : "";
+}
+
 async function caricaMappe() {
   const righeSku = await db
-    .select({ id: sku.id, codice: sku.skuCode, artista: sku.artista, opera: sku.opera })
+    .select({ id: sku.id, codice: sku.skuCode, artista: sku.artista, opera: sku.opera, larghezza: sku.larghezza, altezza: sku.altezza, supporto: sku.supporto })
     .from(sku);
   const perCodice: MappaSku = new Map(righeSku.map((s) => [s.codice.toUpperCase(), s.id]));
   // Titolo Catawiki = "artista - opera": stessa stringa di artista e opera dello sku, senza accenti ne' simboli.
-  const perTitolo = new Map<string, { id: number; codice: string }[]>();
+  const perTitolo = new Map<string, { id: number; codice: string; misura: string; supporto: string }[]>();
   for (const s of righeSku) {
     // Su Catawiki l'artista generico (Anonimo, Sconosciuto...) diventa "Anonymous": si prova anche quella forma.
     const chiavi = new Set([normTitolo(`${s.artista}${s.opera}`), normTitolo(`${normalizzaArtistaCatawiki(s.artista)}${s.opera}`)]);
     for (const k of chiavi) {
       if (!k) continue;
       const l = perTitolo.get(k) ?? [];
-      l.push({ id: s.id, codice: s.codice });
+      l.push({ id: s.id, codice: s.codice, misura: misuraSku(s.larghezza, s.altezza), supporto: s.supporto ?? "" });
       perTitolo.set(k, l);
     }
   }
@@ -121,6 +131,7 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
     let skuId = codice ? perCodice.get(codice) : undefined;
     let dalTitolo = false;
     let candidati: string[] = [];
+    let dettaglioCandidati: { codice: string; misura: string; supporto: string }[] = [];
     // Nessuno sku scritto: provo con il titolo (artista - opera). Un solo sku = abbinato;
     // piu' sku (misure/supporti diversi) = li propongo e scegli tu.
     if (!codice && r.titolo) {
@@ -131,6 +142,7 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
         dalTitolo = true;
       } else if (trovati.length > 1) {
         candidati = trovati.map((t) => t.codice).slice(0, 6);
+        dettaglioCandidati = trovati.slice(0, 6).map((t) => ({ codice: t.codice, misura: t.misura, supporto: t.supporto }));
       }
     }
     if (!skuId) {
@@ -145,6 +157,7 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
           stato: r.stato,
           motivo: codice ? `sku "${codice}" non trovato` : candidati.length ? "titolo valido per piu' sku" : "sku non trovato dal titolo",
           candidati,
+          dettaglioCandidati,
         });
       } else {
         piano.push({ tipo: "nulla", riga: r });

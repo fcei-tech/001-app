@@ -136,14 +136,14 @@ export function NuovoBatchAutomatico() {
                 )}
                 <ul className="space-y-1">
                   <li>
-                    <span className="font-medium">{anteprima.gratuita}</span> con spedizione gratuita (riserva 100)
+                    <span className="font-medium">{anteprima.gratuita}</span> in &quot;res 100 ship 0&quot; (riserva forzata a 100, spedizione gratuita)
                   </li>
                   <li>
-                    <span className="font-medium">{anteprima.standard}</span> con spedizione standard
+                    <span className="font-medium">{anteprima.standard}</span> in &quot;res standard ship standard&quot; (riserva del Magazzino, spedizione standard)
                   </li>
                   {anteprima.senzaRiserva > 0 && (
                     <li>
-                      <span className="font-medium">{anteprima.senzaRiserva}</span> senza riserva
+                      <span className="font-medium">{anteprima.senzaRiserva}</span> in &quot;no res ship standard&quot; (senza riserva, spedizione standard)
                     </li>
                   )}
                 </ul>

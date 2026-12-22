@@ -2,6 +2,10 @@
 
 import { estraiRigheGrezze } from "@/lib/excel-import";
 import { calcolaAnteprima, eseguiImport, type AnteprimaImport, type DecisioniImport } from "@/lib/excel-import-plan";
+import { db } from "@/db";
+import { impostazioniApp } from "@/db/schema";
+import { CHIAVE_ULTIMO_IMPORT_FPCV } from "@/db/queries";
+import { getVendutiDaChiudere } from "@/db/esiti-queries";
 
 export type RisultatoAnteprima =
   | { ok: true; anteprima: AnteprimaImport; erroriRighe: string[] }
@@ -41,7 +45,7 @@ export async function anteprimaImportExcel(formData: FormData): Promise<Risultat
 export async function confermaImportExcel(
   formData: FormData
 ): Promise<
-  | { ok: true; skuCreati: number; movimentiCreati: number; skuAggiornati: number; rinominati: { vecchio: string; nuovo: string }[] }
+  | { ok: true; skuCreati: number; movimentiCreati: number; skuAggiornati: number; rinominati: { vecchio: string; nuovo: string }[]; vendutiLiberati: number }
   | { ok: false; errore: string }
 > {
   try {
@@ -54,8 +58,16 @@ export async function confermaImportExcel(
       decisioni = { codici: p.codici ?? {}, campi: p.campi ?? {} };
     }
     const anteprima = await calcolaAnteprima(righe, decisioni);
+    const apertiPrima = (await getVendutiDaChiudere()).length;
     const risultato = await eseguiImport(anteprima);
-    return { ok: true, ...risultato };
+    // Un aggiornamento di FP/CV libera i venduti di Catawiki rimasti "occupati" (vedi vendutoApertoSql).
+    const ora = new Date();
+    await db
+      .insert(impostazioniApp)
+      .values({ chiave: CHIAVE_ULTIMO_IMPORT_FPCV, valore: { at: ora.toISOString() } })
+      .onConflictDoUpdate({ target: impostazioniApp.chiave, set: { valore: { at: ora.toISOString() }, updatedAt: ora } });
+    const apertiDopo = (await getVendutiDaChiudere()).length;
+    return { ok: true, ...risultato, vendutiLiberati: Math.max(0, apertiPrima - apertiDopo) };
   } catch (err) {
     return { ok: false, errore: err instanceof Error ? err.message : "Errore imprevisto durante la scrittura in database." };
   }

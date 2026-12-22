@@ -64,6 +64,8 @@ export const STRATEGIA_STANDARD: StrategiaCatawiki = {
   tagProva: "prova",
 };
 
+const CODICE_STANDARD_OBSOLETO = "1531591";
+
 export const CHIAVE_STRATEGIA_CATAWIKI = "strategia_catawiki";
 
 function intIn(v: unknown, min: number, max: number, def: number): number {
@@ -97,7 +99,11 @@ export function normalizzaStrategia(valore: unknown): StrategiaCatawiki {
     liberiMinimiAdattiva: intIn(v.liberiMinimiAdattiva, 1, 100, d.liberiMinimiAdattiva),
     sogliaRiserva: intIn(v.sogliaRiserva, 0, 100000, d.sogliaRiserva),
     spedizioneGratuita: testo(v.spedizioneGratuita, d.spedizioneGratuita),
-    spedizioneStandard: testo(v.spedizioneStandard, d.spedizioneStandard),
+    // 1531591 e' il vecchio codice standard (obsoleto, 2026-12-22): resta salvato nelle impostazioni di chi le ha gia' aperte.
+    spedizioneStandard: (() => {
+      const c = testo(v.spedizioneStandard, d.spedizioneStandard);
+      return c === CODICE_STANDARD_OBSOLETO ? d.spedizioneStandard : c;
+    })(),
     tagSenzaRiserva: testo(v.tagSenzaRiserva, d.tagSenzaRiserva),
     tagProva: testo(v.tagProva, d.tagProva),
   };

@@ -28,7 +28,7 @@ type Stato =
   | { fase: "analisi_in_corso" }
   | { fase: "anteprima"; anteprima: AnteprimaImport; erroriRighe: string[] }
   | { fase: "conferma_in_corso"; anteprima: AnteprimaImport; erroriRighe: string[] }
-  | { fase: "completato"; skuCreati: number; movimentiCreati: number; skuAggiornati: number; rinominati: { vecchio: string; nuovo: string }[] }
+  | { fase: "completato"; skuCreati: number; movimentiCreati: number; skuAggiornati: number; rinominati: { vecchio: string; nuovo: string }[]; vendutiLiberati: number }
   | { fase: "errore"; messaggio: string };
 
 export function ImportExcelFlow() {
@@ -67,6 +67,7 @@ export function ImportExcelFlow() {
       movimentiCreati: risultato.movimentiCreati,
       skuAggiornati: risultato.skuAggiornati,
       rinominati: risultato.rinominati,
+      vendutiLiberati: risultato.vendutiLiberati,
     });
   }
 
@@ -126,6 +127,9 @@ export function ImportExcelFlow() {
             <p>
               Import completato: {stato.skuCreati} nuovi sku, {stato.movimentiCreati} movimenti
               registrati, {stato.skuAggiornati} sku con dati anagrafici/commerciali aggiornati.
+              {stato.vendutiLiberati > 0 && (
+                <> {stato.vendutiLiberati === 1 ? "1 venduto Catawiki liberato" : `${stato.vendutiLiberati} venduti Catawiki liberati`}.</>
+              )}
             </p>
           </CardContent>
         </Card>

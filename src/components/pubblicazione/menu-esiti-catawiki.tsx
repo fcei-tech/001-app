@@ -230,8 +230,21 @@ export function MenuEsitiCatawiki() {
                             {n.numeroLotto ? `Lotto ${n.numeroLotto} · ` : ""}
                             {n.motivo}
                           </p>
-                          {n.candidati.length > 0 && (
-                            <p className="text-xs text-muted-foreground">Possibili: {n.candidati.join(", ")}</p>
+                          {n.dettaglioCandidati.length > 0 && (
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              {n.dettaglioCandidati.map((c) => (
+                                <button
+                                  key={c.codice}
+                                  type="button"
+                                  className="rounded border px-1.5 py-0.5 text-xs hover:bg-muted"
+                                  onClick={() => setManuali((m) => ({ ...m, [n.chiave]: c.codice }))}
+                                >
+                                  {c.codice}
+                                  {c.misura && ` · ${c.misura}`}
+                                  {c.supporto && ` · ${c.supporto === "F" ? "foglio" : c.supporto === "T" ? "telato" : c.supporto}`}
+                                </button>
+                              ))}
+                            </div>
                           )}
                         </div>
                         <Input

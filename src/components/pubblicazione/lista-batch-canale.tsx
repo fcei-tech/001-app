@@ -173,7 +173,7 @@ export function ListaBatchCanale({
                 </TableCell>
                 <TableCell className="p-0">
                   <Link href={`/pubblicazione/${canaleId}/${r.id}`} className="block px-4 py-2" title={r.nome ?? `Batch #${r.id}`}>
-                    <span className="block truncate font-medium">{r.nome ?? `Batch #${r.id}`}</span>
+                    <span className="block break-words font-medium">{r.nome ?? `Batch #${r.id}`}</span>
                     <span className="block text-xs text-muted-foreground">{r.creatoIlFormattato}</span>
                   </Link>
                 </TableCell>

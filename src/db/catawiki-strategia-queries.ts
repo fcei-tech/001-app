@@ -84,7 +84,8 @@ async function candidati(s: StrategiaCatawiki): Promise<{ candidati: CandidatoCa
     if (prezzo === null || !Number.isFinite(prezzo) || prezzo < soglia) mancano.push("prezzo");
     if (!r.anno || !r.anno.trim()) mancano.push("anno");
     if (Number(r.foto) <= 0) mancano.push("foto");
-    if (mancano.length > 0) esclusi.push({ codice: r.codice, mancano });
+    // "NO SELL" / "NON VENDERE" sono segnaposto, non pezzi veri: restano esclusi senza comparire nell'elenco.
+    if (mancano.length > 0 && !/^(no sell|non vendere|ignora)$/i.test(r.codice.trim())) esclusi.push({ codice: r.codice, mancano });
     return mancano.length === 0;
   });
   esclusi.sort((a, b) => a.codice.localeCompare(b.codice));
