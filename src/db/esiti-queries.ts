@@ -186,12 +186,19 @@ async function lottiNonPiuInAsta(piano: Piano[]): Promise<number[]> {
   return aperti.map((a) => a.id).filter((id) => !trattati.has(id));
 }
 
+// Situazione attuale (2026-12-22): il file porta tutti gli stati (in asta, venduto, non venduto, annullato).
+// La liberazione dei lotti spariti dal file si ferma solo se resta una riga in asta o venduta con piu' sku
+// possibili: potrebbe essere un nostro lotto, e lo libereremmo per errore. Un invenduto o annullato dubbio non blocca.
+function liberazioneBloccata(nonAbbinate: RigaNonAbbinata[]): boolean {
+  return nonAbbinate.some((n) => n.candidati.length > 0 && (n.stato === "in_asta" || n.stato === "venduto"));
+}
+
 export async function anteprimaEsiti(
   righeFile: RigaEsito[],
   manuali: Record<string, string> = {},
   soloInAsta = false
 ): Promise<RiepilogoEsiti> {
-  const righe = soloInAsta ? righeFile.filter((r) => r.stato === "in_asta") : righeFile;
+  const righe = righeFile;
   const { piano, nonAbbinate } = await costruisciPiano(righe, manuali);
   const daLiberare = soloInAsta ? (await lottiNonPiuInAsta(piano)).length : 0;
   const perStato: Record<EsitoLotto, number> = { in_asta: 0, venduto: 0, non_venduto: 0, scaduto: 0, annullato: 0 };
@@ -211,7 +218,7 @@ export async function anteprimaEsiti(
     },
     nonAbbinate,
     perStato,
-    invenduti: { daLiberare, bloccato: nonAbbinate.some((n) => n.candidati.length > 0) },
+    invenduti: { daLiberare, bloccato: liberazioneBloccata(nonAbbinate) },
   };
 }
 
@@ -222,12 +229,12 @@ export async function applicaEsiti(
   manuali: Record<string, string> = {},
   soloInAsta = false
 ): Promise<RisultatoApplica> {
-  const righe = soloInAsta ? righeFile.filter((r) => r.stato === "in_asta") : righeFile;
+  const righe = righeFile;
   const { piano, nonAbbinate } = await costruisciPiano(righe, manuali);
   // Situazione attuale: cio' che non e' piu' in asta e non e' venduto torna libero. Non si fa se restano
   // lotti in asta con piu' sku possibili: uno di quelli potrebbe essere un nostro lotto, e lo libereremmo per errore.
   // (Un lotto "sku non trovato" non puo' essere nostro: senza sku non c'e' nessun lotto in BATCH.)
-  const daLiberare = soloInAsta && !nonAbbinate.some((n) => n.candidati.length > 0) ? await lottiNonPiuInAsta(piano) : [];
+  const daLiberare = soloInAsta && !liberazioneBloccata(nonAbbinate) ? await lottiNonPiuInAsta(piano) : [];
   let liberati = 0;
   const canale = await db.query.canali.findFirst({ where: (c, { eq: e }) => e(c.nome, "Catawiki") });
   if (!canale) throw new Error("Portale Catawiki non trovato");

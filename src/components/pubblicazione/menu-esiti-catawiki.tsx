@@ -103,9 +103,8 @@ export function MenuEsitiCatawiki() {
   const titolo = modo === "situazione" ? "Carica situazione attuale" : "Importa esiti";
   const spiega =
     modo === "situazione"
-      ? "Si fa una volta sola: dice a BATCH quali lotti sono gia' in asta su Catawiki. Scegli il file che ti ha preparato Claude."
+      ? "Dice a BATCH cosa c'e' in asta su Catawiki e cosa e' successo ai lotti di recente (venduti, non venduti). I lotti che non compaiono piu' nel file e non risultano venduti tornano liberi. Scegli il file che ti ha preparato Claude."
       : "Aggiorna i lotti con quello che e' successo su Catawiki. Scegli il file degli esiti oppure l'export Ordini di Catawiki.";
-  const ignorate = modo === "situazione" && riepilogo ? riepilogo.totale - riepilogo.perStato.in_asta : 0;
 
   return (
     <>
@@ -195,7 +194,7 @@ export function MenuEsitiCatawiki() {
                     {riepilogo.invenduti.bloccato ? (
                       <span className="text-warning">Per ora non li libero: scegli prima lo sku dei lotti con più possibilità, qui sotto.</span>
                     ) : (
-                      <span className="text-muted-foreground">Se ci sono vendite recenti, importa prima gli Ordini.</span>
+                      <span className="text-muted-foreground">Controlla che il file copra le ultime settimane: i lotti più vecchi non compaiono e verrebbero liberati.</span>
                     )}
                   </li>
                 )}
@@ -214,7 +213,6 @@ export function MenuEsitiCatawiki() {
                 Il Magazzino non viene toccato.
                 {riepilogo.dalTitolo > 0 && <> {plurale(riepilogo.dalTitolo, "riga abbinata", "righe abbinate")} dal titolo (artista e opera).</>}
                 {riepilogo.nulla > 0 && <> {plurale(riepilogo.nulla, "riga già conclusa e sconosciuta", "righe già concluse e sconosciute")} a BATCH: ignorate.</>}
-                {ignorate > 0 && <> {plurale(ignorate, "riga non in asta", "righe non in asta")}: ignorate.</>}
                 {scartate > 0 && <> {plurale(scartate, "riga del file non leggibile", "righe del file non leggibili")}: ignorate.</>}
               </p>
 
