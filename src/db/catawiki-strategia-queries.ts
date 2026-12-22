@@ -164,12 +164,15 @@ export async function anteprimaAutomatico(modo: ModoAutomatico, quanti?: number)
   };
 }
 
-function nomeData(d: Date): string {
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}`;
+const MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio", "agosto", "settembre", "ottobre", "novembre", "dicembre"];
+
+// Es. "dicembre 2026".
+function nomeMese(d: Date): string {
+  return `${MESI[d.getMonth()]} ${d.getFullYear()}`;
 }
 
 // Crea fino a TRE batch in bozza: "gratuita" (riserva portata alla soglia, spedizione gratuita), "standard"
-// (spedizione standard) e "senza riserva" (solo adattiva, spedizione standard, nessuna riserva). Un batch ha un
+// (spedizione standard) e "senza riserva" (spedizione standard, nessuna riserva). Un batch ha un
 // solo codice di spedizione e una sola regola di riserva, per questo piu' batch. Il codice sku va nell'etichetta
 // di ogni lotto (colonna "Your Reference Number") in tutte le modalita': lo fa l'export, non cambia qui.
 export async function creaBatchAutomatici(modo: ModoAutomatico, quanti?: number): Promise<{ creati: { id: number; nome: string; lotti: number }[]; canaleId: number }> {
@@ -179,13 +182,13 @@ export async function creaBatchAutomatici(modo: ModoAutomatico, quanti?: number)
   if (comp.scelti.length === 0) {
     throw new Error(modo === "adattiva" && comp.posti === 0 ? "La coda è già piena: non ci sono posti da riempire" : "Non ci sono sku da proporre");
   }
-  const oggi = nomeData(new Date());
+  const mese = nomeMese(new Date());
   const creati: { id: number; nome: string; lotti: number }[] = [];
 
   await db.transaction(async (tx) => {
-    const crea = async (gruppo: Scelto[], tipo: "gratuita" | "standard" | "senza riserva") => {
+    const crea = async (gruppo: Scelto[], tipo: "gratuita" | "standard" | "senza riserva", etichetta: string) => {
       if (gruppo.length === 0) return;
-      const nome = `Catawiki ${oggi} · ${modo} · ${tipo}`;
+      const nome = `Catawiki ${mese} · ${modo} · ${etichetta}`;
       const impostazioniBatch =
         tipo === "gratuita"
           ? { profiloSpedizione: s.spedizioneGratuita, riservaMinimaAttiva: true, riservaMinimaValore: s.sogliaRiserva }
@@ -204,9 +207,9 @@ export async function creaBatchAutomatici(modo: ModoAutomatico, quanti?: number)
       );
       creati.push({ id: b.id, nome, lotti: gruppo.length });
     };
-    await crea(comp.gratuita, "gratuita");
-    await crea(comp.standard, "standard");
-    await crea(comp.senzaRiserva, "senza riserva");
+    await crea(comp.gratuita, "gratuita", "res 100 ship 0");
+    await crea(comp.standard, "standard", "res standard ship standard");
+    await crea(comp.senzaRiserva, "senza riserva", "no res ship standard");
   });
   return { creati, canaleId: catawiki.id };
 }

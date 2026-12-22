@@ -6,12 +6,12 @@
 // Tre modalita' di creazione batch Catawiki (decise il 2026-12-21):
 //  1. Manuale  - il "Nuovo batch" di sempre, con il selettore di sku (non cambia).
 //  2. Massiva  - tutto il magazzino disponibile in un colpo, una volta al mese. Un lotto per sku.
-//                Entra lo sku con piu' di 2 pezzi liberi, anche se ha gia' un lotto in coda.
+//                Entra lo sku con piu' di 2 pezzi liberi, anche se ha gia' un lotto in coda; i "no res" vanno nella bozza senza riserva.
 //  3. Adattiva - carico ogni 2 settimane sulla base della coda: riempie i posti liberi in quest'ordine:
 //                alto valore (quota), campioni, riserva 200-499, corsia di prova, resto del magazzino.
 //                Mai lo stesso sku due volte, mai uno sku gia' in coda (salvo i campioni, max 2 lotti).
 //  In tutte: gruppo "gratuita" (riserva sotto 100: portata a 100 + spedizione gratuita), "standard"
-//  (riserva da 100 in su) e, solo nella adattiva, "senza riserva" (sku col tag "no res", spedizione standard).
+//  (riserva da 100 in su) e "senza riserva" (sku col tag "no res", spedizione standard).
 //
 // CAMBIO DI ROTTA rispetto al 2026-12-17: la "finestra di vendita 8 settimane" e' sostituita dal riposo
 // minimo di 21 giorni fra due chiusure dello stesso sku + dalla coda letta prima di ogni invio.
@@ -190,10 +190,10 @@ function riepiloga(modo: "massiva" | "adattiva", scelti: Scelto[], s: StrategiaC
 
 // MASSIVA: un lotto per sku, tutto il magazzino disponibile. Entra lo sku con almeno "liberiMinimiMassiva" pezzi
 // liberi anche se ha gia' un lotto in coda (il libero e' gia' al netto dei lotti in coda). Gli sku col tag "no res"
-// restano fuori: hanno la loro corsia dosata nella adattiva.
+// entrano anche loro, nella bozza "senza riserva" (spedizione standard, mai gratuita).
 export function componiMassiva(candidati: CandidatoCatawiki[], s: StrategiaCatawiki): ComposizioneBatch {
   const scelti = candidati
-    .filter((c) => !c.senzaRiserva && c.libero >= s.liberiMinimiMassiva)
+    .filter((c) => c.libero >= s.liberiMinimiMassiva)
     .sort(perFermo)
     .map((c) => ({ c, fascia: fasciaDi(c, s) }));
   return riepiloga("massiva", scelti, s, scelti.length, 0);
