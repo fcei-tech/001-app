@@ -1,4 +1,5 @@
 import { notFound } from "next/navigation";
+import { SkuAnteprima } from "@/components/sku-anteprima";
 import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
 import Link from "next/link";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft } from "lucide-react";
@@ -27,6 +28,7 @@ import {
   annullaConsegnaAction,
   togliLottoDalBatchAction,
 } from "../../actions";
+import { getEsaurimenti } from "@/db/esaurimenti-queries";
 import { SelettoreLottiBatch } from "@/components/pubblicazione/selettore-lotti";
 import { getTagBrevi } from "@/db/tag-queries";
 import { leggiTagParam } from "@/lib/tag-filtro";
@@ -199,6 +201,7 @@ export default async function BatchPubblicazionePage({
 
   if (!batch || batch.canaleId !== Number(canaleId)) notFound();
 
+  const esaurimenti = await getEsaurimenti();
   const inBozza = batch.stato === "bozza";
   // Colonna Azioni per-riga: Rimuovi in bozza, Accetta sui canali asta
   // fisica anche a batch confermato (la casa d'asta risponde solo dopo che
@@ -721,7 +724,7 @@ export default async function BatchPubblicazionePage({
                     const statoRiga = ETICHETTE_STATO_RIGA[l.statoRiga] ?? { label: l.statoRiga, variant: "outline" as const };
                     return (
                       <TableRow key={l.id}>
-                        <TableCell className="font-mono text-xs">{l.sku.skuCode}</TableCell>
+                        <TableCell className="font-mono text-xs"><SkuAnteprima skuId={l.skuId}>{l.sku.skuCode}</SkuAnteprima></TableCell>
                         <TableCell data-col="artista">{l.sku.artista}</TableCell>
                         <TableCell data-col="opera">{l.sku.opera}</TableCell>
                         <TableCell data-col="misure">
@@ -738,6 +741,11 @@ export default async function BatchPubblicazionePage({
                                 nuovo lottoStatoEnum (decisione 2026-09-14), solo
                                 consegnatoAt valorizzato su un lotto "accettato". */}
                             {l.consegnatoAt && <Badge variant="warning">{`Consegnato a ${batch.canale.nome}`}</Badge>}
+                            {esaurimenti.lottiIds.has(l.id) && (
+                              <Badge variant="destructive" title="A Magazzino non ci sono abbastanza pezzi per tutti i lotti di questo sku: questo e' l'ultimo caricato">
+                                Esaurito
+                              </Badge>
+                            )}
                             {batch.canale.tipo === "asta_fisica" && l.statoRiga === "accettato" && !l.consegnatoAt && (
                               <span className="text-xs text-muted-foreground">ancora da noi</span>
                             )}

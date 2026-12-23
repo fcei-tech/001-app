@@ -1,5 +1,6 @@
 "use client";
 
+import { SkuAnteprima } from "@/components/sku-anteprima";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -47,6 +48,7 @@ import { AssegnaTagSelezione } from "@/components/tag/assegna-tag-dialog";
 import type { TagBreve } from "@/db/tag-queries";
 import { leggiTagParam, scriviTagParam } from "@/lib/tag-filtro";
 import { contaElencoSku } from "@/lib/elenco-sku";
+import { salvaUltimaVistaMagazzino } from "@/lib/ultima-vista-magazzino";
 import { applicaOrdine, spostaColonna, useOrdineColonne } from "@/lib/ordine-colonne";
 import { coloreCanale } from "@/lib/colori-canali";
 import { campiMancanti, ETICHETTA_CAMPO_MANCANTE, spiegazioneCampoMancante } from "@/lib/campi-mancanti-pubblicazione";
@@ -592,6 +594,10 @@ export function VistaMagazzino({
   direzioneAttuale: "asc" | "desc";
 }) {
   const router = useRouter();
+  // Ricorda ricerca e filtri correnti: "Torna al Magazzino" dalla scheda sku li ritrova.
+  useEffect(() => {
+    salvaUltimaVistaMagazzino(window.location.search);
+  });
   const [filtri, setFiltri] = useState(filtriIniziali);
   const ordinamentoCorrente: ColonnaOrdinabile = ordinaAttuale ?? "skuCode";
   const colonne = useSyncExternalStore(sottoscriviColonne, leggiColonneSalvate, () => COLONNE_DI_DEFAULT);
@@ -1415,7 +1421,7 @@ export function VistaMagazzino({
                     <Checkbox checked={selezionati.has(r.id)} onCheckedChange={(v) => gestisciSeleziona(r.id, v === true)} aria-label={`Seleziona ${r.skuCode}`} />
                   </TableCell>
                   <TableCell className="p-0"><Link href={`/magazzino/${r.id}`} className="block font-mono text-xs p-3">
-                      {r.skuCode}
+                      <SkuAnteprima skuId={r.id}>{r.skuCode}</SkuAnteprima>
                     </Link></TableCell>
                   {vociOrdinate.map((v) =>
                     v.std ? (

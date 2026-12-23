@@ -3,8 +3,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useState, type MouseEvent } from "react";
-import { contatoriMenuAction } from "@/app/menu-actions";
+import type { MouseEvent } from "react";
 import { CircleHelp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -28,20 +27,6 @@ const PREFISSI_IMPOSTAZIONI = ["/impostazioni", "/archivi", "/sistema"];
 
 export function Header() {
   const pathname = usePathname();
-  // Numero di cose da fare su Pubblicazione (registro dei portali statici):
-  // si ricalcola a ogni cambio pagina.
-  const [daFare, setDaFare] = useState<number | null>(null);
-  useEffect(() => {
-    let attivo = true;
-    contatoriMenuAction()
-      .then((c) => {
-        if (attivo && c) setDaFare(c.pubblicazione);
-      })
-      .catch(() => {});
-    return () => {
-      attivo = false;
-    };
-  }, [pathname]);
   // CORREZIONE 2026-09-23: prima questi Link navigavano senza controllo -
   // era la via con cui si aggirava (senza volerlo) l'avviso di modifiche
   // non salvate sulla scheda sku, perche' erano un percorso di uscita
@@ -77,7 +62,7 @@ export function Header() {
             className="hidden h-8 w-auto dark:block"
           />
         </Link>
-        <nav className="flex items-center gap-1 text-sm">
+        <nav className="flex items-center gap-0.5 rounded-xl bg-muted p-1 text-sm">
           {VOCI.map((v) => {
             const attiva =
               v.href === "/"
@@ -92,20 +77,17 @@ export function Header() {
                 key={v.href}
                 href={v.href}
                 onClick={vaiA(v.href)}
-                className={`rounded-md px-3 py-1.5 transition-colors ${attiva ? "bg-muted font-medium text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                className={`rounded-lg px-4 py-1.5 transition-colors ${attiva ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground hover:bg-background hover:text-foreground"}`}
               >
                 {v.etichetta}
-                {v.href === "/pubblicazione" && daFare !== null && daFare > 0 && (
-                  <span className="ml-1.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-xs font-medium tabular-nums text-foreground">{daFare}</span>
-                )}
               </Link>
             );
           })}
         </nav>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-2">
           <Button
             type="button"
-            variant="ghost"
+            variant="outline"
             size="icon"
             onClick={() => window.dispatchEvent(new Event(EVENTO_MOSTRA_BENVENUTO))}
             aria-label="Guida: cosa vuoi fare?"

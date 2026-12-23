@@ -19,6 +19,7 @@ import { ListaBatchCanale, type RigaBatch } from "@/components/pubblicazione/lis
 import { BarraCanale } from "@/components/pubblicazione/barra-canale";
 import { NuovoBatchAutomatico } from "@/components/pubblicazione/nuovo-batch-automatico";
 import { getCicloCatawiki } from "@/db/catawiki-strategia-queries";
+import { getEsaurimenti } from "@/db/esaurimenti-queries";
 import { getVendutiDaChiudere } from "@/db/esiti-queries";
 import { VendutiDaChiudere } from "@/components/pubblicazione/venduti-da-chiudere";
 import { MenuEsitiCatawiki } from "@/components/pubblicazione/menu-esiti-catawiki";
@@ -54,6 +55,7 @@ export default async function CanalePubblicazionePage({
 
   const colore = colorePrincipale(canale);
   const fasce = fasceDelCanale(canale);
+  const esaurimenti = await getEsaurimenti();
   const righe: RigaBatch[] = batch.map((b) => ({
     nome: b.nome,
     id: b.id,
@@ -62,6 +64,7 @@ export default async function CanalePubblicazionePage({
     numeroLotti: b.lotti.length,
     numeroLottiConPrenotazione: contaLottiConPrenotazione(b, canale),
     numeroLottiConsegnati: b.lotti.filter((l) => l.consegnatoAt !== null).length,
+    lottiEsauriti: esaurimenti.perBatch.get(b.id) ?? 0,
     avvisoRegistroPortale: canale.tipo === "statico" && b.stato !== "bozza",
   }));
 

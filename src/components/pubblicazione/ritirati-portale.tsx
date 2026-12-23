@@ -1,5 +1,6 @@
 "use client";
 
+import { SkuAnteprima } from "@/components/sku-anteprima";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -67,7 +68,7 @@ export function RitiratiPortale({ canaleId, nomePortale, righe }: { canaleId: nu
                 />
               </span>
               <div className="min-w-0 flex-1">
-                <span className="font-mono text-xs">{r.skuCode}</span>
+                <span className="font-mono text-xs"><SkuAnteprima skuId={r.skuId}>{r.skuCode}</SkuAnteprima></span>
                 <span className="block truncate text-sm text-muted-foreground">
                   {r.artista} — {r.opera}
                 </span>

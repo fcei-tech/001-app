@@ -38,6 +38,8 @@ export type RigaBatch = {
   numeroLotti: number;
   numeroLottiConPrenotazione: number;
   numeroLottiConsegnati: number;
+  // Lotti di questo batch che impegnano piu' pezzi di quelli a Magazzino (ultimi caricati dello sku).
+  lottiEsauriti: number;
   avvisoRegistroPortale: boolean;
 };
 
@@ -171,9 +173,9 @@ export function ListaBatchCanale({
                     aria-label={`Seleziona ${r.nome ?? `batch #${r.id}`}`}
                   />
                 </TableCell>
-                <TableCell className="p-0">
-                  <Link href={`/pubblicazione/${canaleId}/${r.id}`} className="block px-4 py-2" title={r.nome ?? `Batch #${r.id}`}>
-                    <span className="block break-words font-medium">{r.nome ?? `Batch #${r.id}`}</span>
+                <TableCell className="min-w-[16rem] max-w-[26rem] whitespace-normal p-0">
+                  <Link href={`/pubblicazione/${canaleId}/${r.id}`} className="block whitespace-normal px-4 py-2" title={r.nome ?? `Batch #${r.id}`}>
+                    <span className="block whitespace-normal break-words font-medium">{r.nome ?? `Batch #${r.id}`}</span>
                     <span className="block text-xs text-muted-foreground">{r.creatoIlFormattato}</span>
                   </Link>
                 </TableCell>
@@ -186,6 +188,13 @@ export function ListaBatchCanale({
                       <span className="text-xs text-muted-foreground" title="Lotti con prenotazione reale in questo batch">
                         ({r.numeroLottiConPrenotazione} prenotat{r.numeroLottiConPrenotazione === 1 ? "o" : "i"})
                       </span>
+                    )}
+                    {r.lottiEsauriti > 0 && (
+                      <Link href={`/pubblicazione/${canaleId}/${r.id}`}>
+                        <Badge variant="destructive" title="Lotti senza pezzo a Magazzino: aprili per vedere quali">
+                          {r.lottiEsauriti === 1 ? "1 lotto esaurito" : `${r.lottiEsauriti} lotti esauriti`}
+                        </Badge>
+                      </Link>
                     )}
                   </div>
                 </TableCell>

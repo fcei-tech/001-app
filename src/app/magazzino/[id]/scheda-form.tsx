@@ -1,5 +1,6 @@
 "use client";
 
+import { ultimaVistaMagazzino } from "@/lib/ultima-vista-magazzino";
 import { useEffect } from "react";
 import { ArrowLeft } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -105,7 +106,7 @@ export function SchedaSkuForm({
   }, [modificato]);
 
   function tornaAlMagazzino() {
-    guardedNavigate("/");
+    guardedNavigate(ultimaVistaMagazzino());
   }
 
   return (

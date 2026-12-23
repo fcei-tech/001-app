@@ -1,5 +1,6 @@
 "use client";
 
+import { SkuAnteprima } from "@/components/sku-anteprima";
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
@@ -453,7 +454,7 @@ export function TabellaPortale({
                   <span onClickCapture={segnalaShift}>
                     <Checkbox checked={selezionati.has(r.skuId)} onCheckedChange={(v) => gestisciSeleziona(r.skuId, v === true)} aria-label={`Seleziona ${r.skuCode}`} />
                   </span>
-                  <span className="font-mono text-xs">{r.skuCode}</span>
+                  <span className="font-mono text-xs"><SkuAnteprima skuId={r.skuId}>{r.skuCode}</SkuAnteprima></span>
                   <span className="min-w-0 flex-1 truncate">
                     {r.artista} — {r.opera}
                   </span>

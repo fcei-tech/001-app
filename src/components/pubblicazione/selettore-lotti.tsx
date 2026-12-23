@@ -1,5 +1,6 @@
 "use client";
 
+import { SkuAnteprima } from "@/components/sku-anteprima";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { Badge } from "@/components/ui/badge";
@@ -739,7 +740,7 @@ export function SelettoreLottiBatch({
                       <TableCell onClickCapture={segnalaShift}>
                         <Checkbox checked={selezionati.has(r.id)} onCheckedChange={(v) => gestisciSeleziona(r.id, v === true)} aria-label={`Seleziona ${r.skuCode}`} />
                       </TableCell>
-                      <TableCell className="font-mono text-xs">{r.skuCode}</TableCell>
+                      <TableCell className="font-mono text-xs"><SkuAnteprima skuId={r.id}>{r.skuCode}</SkuAnteprima></TableCell>
                       {colonneVisibili.map((c) => (
                         <TableCell key={c.id} className={c.allineaDestra ? "text-right tabular-nums" : undefined}>
                           {c.render(r)}
