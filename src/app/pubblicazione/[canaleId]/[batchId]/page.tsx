@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import { SkuAnteprima } from "@/components/sku-anteprima";
 import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
 import Link from "next/link";
-import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, TriangleAlert } from "lucide-react";
 import { Header } from "@/components/header";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -742,7 +742,8 @@ export default async function BatchPubblicazionePage({
                                 consegnatoAt valorizzato su un lotto "accettato". */}
                             {l.consegnatoAt && <Badge variant="warning">{`Consegnato a ${batch.canale.nome}`}</Badge>}
                             {esaurimenti.lottiIds.has(l.id) && (
-                              <Badge variant="destructive" title="A Magazzino non ci sono abbastanza pezzi per tutti i lotti di questo sku: questo e' l'ultimo caricato">
+                              <Badge variant="destructive" className="gap-1" title="A Magazzino non ci sono abbastanza pezzi per tutti i lotti di questo sku: questo e' l'ultimo caricato">
+                                <TriangleAlert className="size-3" />
                                 Esaurito
                               </Badge>
                             )}

@@ -2,7 +2,7 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Trash2 } from "lucide-react";
+import { Trash2, TriangleAlert } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -156,7 +156,7 @@ export function ListaBatchCanale({
               />
             </TableHead>
             <TableHead>Batch</TableHead>
-            <TableHead className="w-56">Stato</TableHead>
+            <TableHead className="w-64">Stato</TableHead>
             <TableHead className="w-16 text-right">Lotti</TableHead>
             <TableHead className="w-48 text-right">Azioni</TableHead>
           </TableRow>
@@ -179,8 +179,8 @@ export function ListaBatchCanale({
                     <span className="block text-xs text-muted-foreground">{r.creatoIlFormattato}</span>
                   </Link>
                 </TableCell>
-                <TableCell>
-                  <div className="flex items-center gap-2">
+                <TableCell className="whitespace-normal">
+                  <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                     <Link href={`/pubblicazione/${canaleId}/${r.id}`}>
                       <Badge variant={stato.variant}>{stato.label}</Badge>
                     </Link>
@@ -191,7 +191,8 @@ export function ListaBatchCanale({
                     )}
                     {r.lottiEsauriti > 0 && (
                       <Link href={`/pubblicazione/${canaleId}/${r.id}`}>
-                        <Badge variant="destructive" title="Lotti senza pezzo a Magazzino: aprili per vedere quali">
+                        <Badge variant="destructive" className="gap-1 whitespace-nowrap" title="Lotti senza pezzo a Magazzino: aprili per vedere quali">
+                          <TriangleAlert className="size-3" />
                           {r.lottiEsauriti === 1 ? "1 lotto esaurito" : `${r.lottiEsauriti} lotti esauriti`}
                         </Badge>
                       </Link>
