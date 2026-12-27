@@ -196,6 +196,19 @@ export function MenuEsitiCatawiki() {
                     ) : (
                       <span className="text-muted-foreground">Controlla che il file copra le ultime settimane: i lotti più vecchi non compaiono e verrebbero liberati.</span>
                     )}
+                    {!riepilogo.invenduti.bloccato && (
+                      <details className="mt-1">
+                        <summary className="cursor-pointer text-muted-foreground">Quali sono</summary>
+                        <p className="mt-1 max-h-32 overflow-y-auto text-xs">
+                          {riepilogo.invenduti.elenco.map((l) => (l.maiVisto ? `${l.codice}*` : l.codice)).join(", ")}
+                        </p>
+                        {riepilogo.invenduti.elenco.some((l) => l.maiVisto) && (
+                          <p className="mt-1 text-xs text-warning">
+                            * mai visto su Catawiki. Se è di un batch che non hai ancora caricato, premi Annulla.
+                          </p>
+                        )}
+                      </details>
+                    )}
                   </li>
                 )}
                 {riepilogo.effetti.inAsta + riepilogo.effetti.liberati + riepilogo.effetti.venduti + riepilogo.invenduti.daLiberare === 0 &&

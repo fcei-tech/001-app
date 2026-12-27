@@ -35,8 +35,12 @@ export type RiepilogoEsiti = {
   perStato: Record<EsitoLotto, number>;
   // Solo "situazione attuale": lotti dei batch inviati che non sono piu' in asta e non risultano venduti.
   // Tornano liberi, ma solo se non restano lotti in asta con piu' sku possibili (bloccato = no).
-  invenduti: { daLiberare: number; bloccato: boolean };
+  invenduti: { daLiberare: number; bloccato: boolean; elenco: LottoDaLiberare[] };
 };
+
+// Un lotto che la "situazione attuale" renderebbe libero. maiVisto = BATCH non ha mai letto il suo
+// numero sul portale: di solito e' un batch confermato e non ancora caricato su Catawiki.
+export type LottoDaLiberare = { id: number; codice: string; maiVisto: boolean };
 
 export const CHIAVE_RIGA = (r: RigaEsito) => `${r.riga}`;
 
@@ -85,6 +89,8 @@ async function caricaMappe() {
       esito: batchLotti.esito,
       stato: batchPubblicazione.stato,
       creato: batchLotti.createdAt,
+      confermato: batchPubblicazione.confermatoAt,
+      statoRiga: batchLotti.statoRiga,
       nomeCanale: canali.nome,
     })
     .from(batchLotti)
@@ -103,7 +109,21 @@ type Piano =
 
 // Decide cosa fare di ogni riga. Usata sia dall'anteprima sia dall'applicazione,
 // cosi' le due non possono divergere.
-async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, string>) {
+// Le righe ancora in asta scelgono per prime il loro lotto, poi i venduti, poi le altre: cosi' un
+// vecchio esito dello stesso sku non prende il posto del lotto che e' online adesso (2026-12-27).
+const PRECEDENZA: Record<EsitoLotto, number> = { in_asta: 0, venduto: 1, non_venduto: 2, scaduto: 2, annullato: 2 };
+
+// Un'asta chiusa prima che il lotto partisse da BATCH non puo' essere quel lotto. Nella "situazione
+// attuale" un esito senza data non si prende nessun lotto senza numero (se non c'e' piu', torna libero
+// comunque); con "Importa esiti" resta come prima.
+function puoEssereQuelLotto(r: RigaEsito, lotto: { creato: Date; confermato: Date | null }, situazione: boolean): boolean {
+  if (r.stato === "in_asta") return true;
+  if (!r.data) return !situazione;
+  const partito = Math.max(lotto.creato.getTime(), lotto.confermato?.getTime() ?? 0);
+  return new Date(r.data).getTime() > partito;
+}
+
+async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, string>, situazione: boolean) {
   const { perCodice, perTitolo, lotti, perNumero } = await caricaMappe();
   const piano: Piano[] = [];
   const nonAbbinate: RigaNonAbbinata[] = [];
@@ -114,7 +134,7 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
     if (r.numeroLotto) viste.set(r.numeroLotto, r);
     else senzaNumero.push(r);
   }
-  const unici = [...viste.values(), ...senzaNumero];
+  const unici = [...viste.values(), ...senzaNumero].sort((a, b) => PRECEDENZA[a.stato] - PRECEDENZA[b.stato]);
   const giaAssegnati = new Set<number>();
 
   for (const r of unici) {
@@ -171,8 +191,10 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
           l.skuId === skuId &&
           !l.numero &&
           !giaAssegnati.has(l.id) &&
+          l.statoRiga === "attivo" &&
           (l.stato === "pubblicato" || l.stato === "confermato") &&
-          (l.esito === null || l.esito === "in_asta")
+          (l.esito === null || l.esito === "in_asta") &&
+          puoEssereQuelLotto(r, l, situazione)
       )
       .sort((a, b) => b.creato.getTime() - a.creato.getTime())[0];
     if (candidato) {
@@ -190,17 +212,21 @@ async function costruisciPiano(righe: RigaEsito[], manuali: Record<string, strin
 
 // Lotti Catawiki dei batch pronti/inviati ancora "aperti" (senza esito o in asta) che il file non nomina:
 // sono finiti senza vendita (o la vendita non e' ancora stata importata).
-async function lottiNonPiuInAsta(piano: Piano[]): Promise<number[]> {
+async function lottiNonPiuInAsta(piano: Piano[]): Promise<LottoDaLiberare[]> {
   const trattati = new Set(piano.filter((p): p is Extract<Piano, { tipo: "aggiorna" }> => p.tipo === "aggiorna").map((p) => p.lottoId));
   const aperti = await db
-    .select({ id: batchLotti.id })
+    .select({ id: batchLotti.id, codice: sku.skuCode, numero: batchLotti.numeroLottoPortale })
     .from(batchLotti)
+    .innerJoin(sku, eq(sku.id, batchLotti.skuId))
     .innerJoin(batchPubblicazione, eq(batchPubblicazione.id, batchLotti.batchId))
     .innerJoin(canali, eq(canali.id, batchPubblicazione.canaleId))
     .where(
       sql`${canali.nome} = 'Catawiki' and ${batchPubblicazione.stato} in ('confermato', 'pubblicato') and ${batchLotti.statoRiga} = 'attivo' and (${batchLotti.esito} is null or ${batchLotti.esito} = 'in_asta')`
     );
-  return aperti.map((a) => a.id).filter((id) => !trattati.has(id));
+  return aperti
+    .filter((a) => !trattati.has(a.id))
+    .map((a) => ({ id: a.id, codice: a.codice, maiVisto: !a.numero }))
+    .sort((a, b) => a.codice.localeCompare(b.codice) || a.id - b.id);
 }
 
 // Situazione attuale (2026-12-22): il file porta tutti gli stati (in asta, venduto, non venduto, annullato).
@@ -216,8 +242,8 @@ export async function anteprimaEsiti(
   soloInAsta = false
 ): Promise<RiepilogoEsiti> {
   const righe = righeFile;
-  const { piano, nonAbbinate } = await costruisciPiano(righe, manuali);
-  const daLiberare = soloInAsta ? (await lottiNonPiuInAsta(piano)).length : 0;
+  const { piano, nonAbbinate } = await costruisciPiano(righe, manuali, soloInAsta);
+  const elenco = soloInAsta ? await lottiNonPiuInAsta(piano) : [];
   const perStato: Record<EsitoLotto, number> = { in_asta: 0, venduto: 0, non_venduto: 0, scaduto: 0, annullato: 0 };
   for (const r of righeFile) perStato[r.stato] += 1;
   return {
@@ -235,7 +261,7 @@ export async function anteprimaEsiti(
     },
     nonAbbinate,
     perStato,
-    invenduti: { daLiberare, bloccato: liberazioneBloccata(nonAbbinate) },
+    invenduti: { daLiberare: elenco.length, bloccato: liberazioneBloccata(nonAbbinate), elenco },
   };
 }
 
@@ -247,11 +273,12 @@ export async function applicaEsiti(
   soloInAsta = false
 ): Promise<RisultatoApplica> {
   const righe = righeFile;
-  const { piano, nonAbbinate } = await costruisciPiano(righe, manuali);
+  const { piano, nonAbbinate } = await costruisciPiano(righe, manuali, soloInAsta);
   // Situazione attuale: cio' che non e' piu' in asta e non e' venduto torna libero. Non si fa se restano
   // lotti in asta con piu' sku possibili: uno di quelli potrebbe essere un nostro lotto, e lo libereremmo per errore.
   // (Un lotto "sku non trovato" non puo' essere nostro: senza sku non c'e' nessun lotto in BATCH.)
-  const daLiberare = soloInAsta && !liberazioneBloccata(nonAbbinate) ? await lottiNonPiuInAsta(piano) : [];
+  const daLiberare =
+    soloInAsta && !liberazioneBloccata(nonAbbinate) ? (await lottiNonPiuInAsta(piano)).map((l) => l.id) : [];
   let liberati = 0;
   const canale = await db.query.canali.findFirst({ where: (c, { eq: e }) => e(c.nome, "Catawiki") });
   if (!canale) throw new Error("Portale Catawiki non trovato");

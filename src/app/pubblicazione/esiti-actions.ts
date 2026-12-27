@@ -17,6 +17,13 @@ export async function leggiEsitiAction(
   const lettura = leggiFileEsiti(file.name, new Uint8Array(await file.arrayBuffer()));
   if (!lettura.ok) return lettura;
   if (lettura.righe.length === 0) return { ok: false, errore: "Nel file non c'e' nessuna riga utilizzabile." };
+  // La "situazione attuale" libera cio' che non trova: accetta solo un file completo e leggibile.
+  if (formData.get("situazione") === "1") {
+    if (lettura.formato !== "esiti")
+      return { ok: false, errore: "Questo e' l'export Ordini: usalo con \"Importa esiti\". Qui serve il file della coda." };
+    if (lettura.scartate > 0)
+      return { ok: false, errore: `Il file ha ${lettura.scartate} righe non leggibili: rifai il file della coda.` };
+  }
   const riepilogo = await anteprimaEsiti(lettura.righe, {}, formData.get("situazione") === "1");
   return { ok: true, formato: lettura.formato, righe: lettura.righe, scartate: lettura.scartate, riepilogo };
 }
