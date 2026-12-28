@@ -62,6 +62,10 @@ export default async function CanalePubblicazionePage({
   // vanno proposti come "da pubblicare" (si creerebbe un doppione).
   const skuDaCollegare = daCollegare.flatMap((a) => a.candidati.map((c) => c.id));
 
+  // Link degli annunci: serve solo alla tabella di Subito.
+  const linkAnnunci: Record<string, string> = {};
+  for (const a of elencoSubito?.annunci ?? []) if (a.link) linkAnnunci[a.id] = a.link;
+
   const colore = colorePrincipale(canale);
   const fasce = fasceDelCanale(canale);
   const esaurimenti = await getEsaurimenti();
@@ -183,6 +187,7 @@ export default async function CanalePubblicazionePage({
             tagDisponibili={tagDisponibili}
             tagPerSku={tagPerSku}
             skuDaCollegare={skuDaCollegare}
+            linkAnnunci={linkAnnunci}
             file={fileUltimo ? { nomi: fileUltimo.nomeFile.split("|"), creatoAtTesto: formatData(fileUltimo.creatoAt), righe: fileUltimo.righe } : null}
           />
         )}

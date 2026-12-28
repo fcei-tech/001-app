@@ -4,9 +4,10 @@
 
 import { leggiCsv } from "@/lib/csv";
 
-export type AnnuncioLetto = { id: string; titolo: string; prezzo: number | null; categoria: string; data: string };
+export type AnnuncioLetto = { id: string; titolo: string; prezzo: number | null; categoria: string; data: string; link?: string };
 // skuId null = annuncio ancora da collegare; ignorato = "non e' in BATCH".
-export type Annuncio = AnnuncioLetto & { skuId: number | null; ignorato?: boolean };
+// "scollegati" = sku tolti a mano da questo annuncio: non si ricollegano da soli.
+export type Annuncio = AnnuncioLetto & { skuId: number | null; ignorato?: boolean; scollegati?: number[] };
 export type ElencoSubito = { lettoIl: string; annunci: Annuncio[]; rimossi?: string[] };
 
 export type SkuAbbinabile = { id: number; skuCode: string; artista: string; opera: string; prezzo: number | null };
@@ -17,6 +18,13 @@ function prezzoDaTesto(v: string): number | null {
   else if (/^\d{1,3}(\.\d{3})+$/.test(t)) t = t.replace(/\./g, "");
   const n = Number(t);
   return t && Number.isFinite(n) && n > 0 ? n : null;
+}
+
+// Solo indirizzi di Subito; accetta anche il percorso senza dominio.
+export function linkSubito(v: string): string | undefined {
+  const t = v.trim();
+  if (/^\/[\w\-./]+\.htm$/.test(t)) return `https://www.subito.it${t}`;
+  return /^https:\/\/www\.subito\.it\/[\w\-./]+\.htm$/.test(t) ? t : undefined;
 }
 
 export function leggiElencoSubito(testo: string): { annunci: AnnuncioLetto[]; errore?: string } {
@@ -40,6 +48,7 @@ export function leggiElencoSubito(testo: string): { annunci: AnnuncioLetto[]; er
       prezzo: prezzoDaTesto(r[col("prezzo")] ?? ""),
       categoria: (r[col("categoria")] ?? "").trim(),
       data: (r[col("data")] ?? "").trim(),
+      link: linkSubito(r[col("link")] ?? ""),
     });
   }
   return annunci.length ? { annunci } : { annunci, errore: "Il file non contiene annunci." };
@@ -95,7 +104,7 @@ export function candidatiPer(annunci: AnnuncioLetto[], skus: SkuAbbinabile[]): M
 export function abbina(
   annunci: AnnuncioLetto[],
   skus: SkuAbbinabile[],
-  noti: Map<string, { skuId: number | null; ignorato?: boolean }>
+  noti: Map<string, { skuId: number | null; ignorato?: boolean; scollegati?: number[]; link?: string }>
 ): Annuncio[] {
   const esistono = new Set(skus.map((s) => s.id));
   const presi = new Set<number>();
@@ -103,14 +112,14 @@ export function abbina(
     const n = noti.get(a.id);
     const skuId = n?.skuId != null && esistono.has(n.skuId) && !presi.has(n.skuId) ? n.skuId : null;
     if (skuId !== null) presi.add(skuId);
-    return { ...a, skuId, ignorato: n?.ignorato };
+    return { ...a, link: a.link ?? n?.link, skuId, ignorato: n?.ignorato, scollegati: n?.scollegati };
   });
   const candidati = candidatiPer(annunci, skus);
   const scelta = new Map<string, number>();
   const richieste = new Map<number, number>();
   for (const a of risultato) {
     if (a.skuId !== null || a.ignorato) continue;
-    let sicuri = (candidati.get(a.id) ?? []).filter((c) => c.sicuro && !presi.has(c.skuId));
+    let sicuri = (candidati.get(a.id) ?? []).filter((c) => c.sicuro && !presi.has(c.skuId) && !a.scollegati?.includes(c.skuId));
     if (sicuri.length > 1) sicuri = sicuri.filter((c) => c.stessoPrezzo);
     if (sicuri.length === 1) {
       scelta.set(a.id, sicuri[0].skuId);

@@ -20,6 +20,7 @@ import {
   TESTO_GARANZIA,
   TESTO_SPEDIZIONE,
   normalizzaArtistaCatawiki,
+  iniziali,
 } from "./catawiki-config";
 import type { ImpostazioniBatchCatawiki, RigaCatawikiRisolta } from "./catawiki-resolver";
 
@@ -189,11 +190,11 @@ export function generaRigaCatawiki(
   colonne[4] = CATAWIKI_LANGUAGE; // E: Language
   colonne[5] = riga.descrizioneOverride ?? buildDescription(sku); // F: Description (testo del lotto se modificato)
   colonne[6] = calcolaEra(sku.anno); // G: D:Era
-  colonne[7] = sku.opera; // H: D:Poster title (case originale, vedi nota buildDescription)
+  colonne[7] = iniziali(sku.opera); // H: D:Poster title (mai tutto maiuscolo, vedi iniziali)
   colonne[9] = condizioneTesto; // J: D:Condition
   colonne[11] = formatMisuraCm(sku.altezza); // L: D:Height
   colonne[12] = formatMisuraCm(sku.larghezza); // M: D:Width
-  colonne[15] = normalizzaArtistaCatawiki(sku.artista); // P: D:Designer/artist
+  colonne[15] = iniziali(normalizzaArtistaCatawiki(sku.artista)); // P: D:Designer/artist
   colonne[33] = buildElencoFotoUrl(fotoOrdinate); // AH: Public photo URL
   colonne[34] = formatPrezzo(riga.stimaLotto); // AI: Estimated lot value
   colonne[35] = formatPrezzo(riga.riservaFinale); // AJ: Reserve price

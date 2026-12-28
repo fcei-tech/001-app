@@ -42,6 +42,7 @@ export type InputRigaPortale = {
   ritirato: boolean;
   libero: number;
   quantitaAutomatica: number; // dalla fascia (o fissa del canale)
+  haFoto?: boolean;
   prezzoOggi: number | null; // prezzo calcolato per quel portale
   reg: {
     inVetrina: boolean;
@@ -78,6 +79,7 @@ export type RigaPortale = {
   prezzoOggi: number | null;
   esauritoOnline: boolean;
   mancaPrezzo: boolean;
+  mancaFoto: boolean;
   // Il prodotto esiste gia' sul portale (handle / numero oggetto noti):
   // rimetterlo in vetrina e' una riattivazione, non una creazione.
   idPortale: string | null;
@@ -106,6 +108,7 @@ export function calcolaRigaPortale(i: InputRigaPortale): RigaPortale | null {
     prezzoOnline: inVetrina ? (i.reg?.prezzoCaricato ?? null) : null,
     prezzoOggi: i.prezzoOggi,
     mancaPrezzo: i.prezzoOggi === null,
+    mancaFoto: i.haFoto === false,
     idPortale: i.reg?.idPortale ?? null,
     titoloPortale: i.reg?.titoloPortale ?? null,
   };
@@ -155,6 +158,16 @@ export function azioneDaStato(stato: StatoRiga): AzioneFile | null {
   if (stato === "esaurito") return "esaurito";
   if (stato === "archiviare") return "archivia";
   return null;
+}
+
+// "Da completare": uno sku nuovo senza foto o prezzo non si puo' pubblicare,
+// quindi non si conta tra le cose da fare. Su Shopify un prodotto che esiste
+// gia' si riattiva: ha gia' le sue foto.
+export function cosaManca(r: RigaPortale, portale: string): string | null {
+  if (portale !== "Subito" && portale !== "Shopify" && portale !== "eBay") return null;
+  if (r.stato !== "nuovo" || (portale === "Shopify" && r.idPortale)) return null;
+  if (r.mancaFoto) return r.mancaPrezzo ? "Mancano foto e prezzo" : "Manca la foto";
+  return r.mancaPrezzo ? "Manca il prezzo" : null;
 }
 
 export function riassuntoModifiche(righe: RigaPortale[]): { totale: number; nuovi: number; modificati: number; esauriti: number; archiviati: number } {

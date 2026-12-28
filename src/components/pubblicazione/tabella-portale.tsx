@@ -28,11 +28,14 @@ import {
   type FileGenerato,
 } from "@/app/pubblicazione/esposizione-actions";
 import { useSelezioneMultipla } from "@/lib/selezione-multipla";
-import { generaPacchettoAction } from "@/app/pubblicazione/subito-actions";
+import { generaPacchettoAction, scollegaSkuAction } from "@/app/pubblicazione/subito-actions";
+import { SelettoreColonneLotti, useColonneVisibili } from "@/components/pubblicazione/selettore-colonne-lotti";
+import { apriLink } from "@/lib/apri-link";
 import {
   ETICHETTA_MOTIVO_MODIFICA,
   ETICHETTA_STATO,
   riassuntoModifiche,
+  cosaManca,
   type RigaPortale,
   type StatoRiga,
 } from "@/lib/tabella-portale";
@@ -40,7 +43,15 @@ import { prezziDiversi } from "@/lib/esposizione";
 import { pl } from "@/lib/plurale";
 import { contaElencoSku, leggiElencoSku } from "@/lib/elenco-sku";
 
-type Filtro = "tutti" | "da-inviare" | "nuovo" | "modificato" | "esaurito" | "archiviare" | "personalizzati" | "togliere" | "collegare";
+const CHIAVE_COLONNE_SUBITO = "subito-portale";
+const COLONNE_SUBITO = [
+  { id: "prezzo", etichetta: "Prezzo", defaultVisibile: true },
+  { id: "descrizione", etichetta: "Descrizione", defaultVisibile: true },
+  { id: "pezzi", etichetta: "Pezzi ora → dopo", defaultVisibile: false },
+  { id: "condizione", etichetta: "Condizione", defaultVisibile: false },
+];
+
+type Filtro = "tutti" | "da-inviare" | "nuovo" | "modificato" | "esaurito" | "archiviare" | "personalizzati" | "togliere" | "collegare" | "completare";
 
 const euro = (n: number | null) => (n === null ? "—" : `${n.toFixed(2).replace(".", ",")} €`);
 
@@ -126,6 +137,7 @@ export function TabellaPortale({
   tagDisponibili,
   tagPerSku,
   skuDaCollegare = [],
+  linkAnnunci = {},
 }: {
   canaleId: number;
   nomePortale: string;
@@ -136,6 +148,8 @@ export function TabellaPortale({
   file: { nomi: string[]; creatoAtTesto: string; righe: number } | null;
   // Solo Subito: sku forse gia' online con un annuncio ancora da collegare.
   skuDaCollegare?: number[];
+  // Solo Subito: indirizzo di ogni annuncio (per id).
+  linkAnnunci?: Record<string, string>;
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
@@ -154,8 +168,20 @@ export function TabellaPortale({
   const incerti = useMemo(() => new Set(skuDaCollegare), [skuDaCollegare]);
   const daVerificare = (r: RigaPortale) => r.stato === "nuovo" && incerti.has(r.skuId);
 
+  // Chi non ha foto o prezzo non si puo' pubblicare: sta a parte e non conta
+  // tra le cose da fare.
+  const manca = (r: RigaPortale) => (daVerificare(r) ? null : cosaManca(r, nomePortale));
+  // Subito: colonne a scelta (menu "Colonne"). Altrove si vedono tutte.
+  const scelteColonne = useColonneVisibili(CHIAVE_COLONNE_SUBITO, COLONNE_SUBITO);
+  const vede = (id: string) => !eSubito || scelteColonne[id] !== false;
+  const griglia = ["1.25rem", "6rem", "minmax(6rem,1fr)", vede("pezzi") && "7.5rem", vede("prezzo") && "6.5rem", vede("condizione") && "8rem", vede("descrizione") && "6rem", "8.5rem"].filter(Boolean).join(" ");
+  const [daScollegare, setDaScollegare] = useState<number | null>(null);
+
   const riassunto = useMemo(() => riassuntoModifiche(righe), [righe]);
   const nCollegare = righe.filter(daVerificare).length;
+  const nCompletare = righe.filter((r) => manca(r) !== null).length;
+  const totale = riassunto.totale - nCompletare;
+  const nPubblicare = riassunto.nuovi - nCollegare - nCompletare;
 
   const filtrate = useMemo(() => {
     const q = cerca.trim().toLowerCase();
@@ -171,7 +197,9 @@ export function TabellaPortale({
           const suoi = tagPerSku[r.skuId] ?? [];
           if (!tagScelti.every((t) => suoi.includes(t))) return false;
         }
-        if (filtro === "da-inviare") return r.stato !== "online";
+        if (filtro === "da-inviare") return r.stato !== "online" && manca(r) === null;
+        if (filtro === "completare") return manca(r) !== null;
+        if (filtro === "nuovo" && manca(r) !== null) return false;
         if (filtro === "collegare") return daVerificare(r);
         if (filtro === "togliere") return r.stato === "esaurito" || r.stato === "archiviare";
         if (filtro === "nuovo" && daVerificare(r)) return false;
@@ -187,9 +215,9 @@ export function TabellaPortale({
         if (ordinamento.chiave === "opera") return segno * (`${a.artista} ${a.opera}`.localeCompare(`${b.artista} ${b.opera}`, "it") || a.skuCode.localeCompare(b.skuCode));
         return segno * a.skuCode.localeCompare(b.skuCode);
       });
-    // daVerificare dipende solo da "incerti".
+    // daVerificare e manca dipendono solo da "incerti" e "nomePortale".
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [righe, cerca, filtro, tagScelti, tagPerSku, ordinamento, incerti]);
+  }, [righe, cerca, filtro, tagScelti, tagPerSku, ordinamento, incerti, nomePortale]);
 
   const mostrate = mostraTutte ? filtrate : filtrate.slice(0, LIMITE_RIGHE);
   const { selezionati, setSelezionati, gestisciSeleziona, segnalaShift, selezionaTutti } =
@@ -197,7 +225,7 @@ export function TabellaPortale({
   const scelti = mostrate.filter((r) => selezionati.has(r.skuId));
   const tutti = mostrate.length > 0 && scelti.length === mostrate.length;
   const sceltiDaInviare = scelti.filter((r) => r.stato !== "online").length;
-  const nFile = scelti.length > 0 ? sceltiDaInviare : riassunto.totale;
+  const nFile = scelti.length > 0 ? sceltiDaInviare : totale;
   // Su Subito "Segna come fatto" vale solo per le righe scelte: centinaia di
   // annunci non si registrano tutti insieme per sbaglio.
   const nFatti = eSubito ? scelti.filter((r) => r.stato !== "online" && !daVerificare(r)).length : nFile;
@@ -291,12 +319,12 @@ export function TabellaPortale({
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-400/10 px-4 py-3">
         <div>
           <div className="text-base font-semibold">
-            {riassunto.totale === 0 ? "Nessuna modifica in attesa" : `${riassunto.totale} ${pl(riassunto.totale, "modifica", "modifiche")} in attesa`}
+            {totale === 0 ? "Nessuna modifica in attesa" : `${totale} ${pl(totale, "modifica", "modifiche")} in attesa`}
           </div>
           <div className="text-xs text-muted-foreground">
             {eSubito
-              ? `${riassunto.nuovi - nCollegare} da pubblicare · ${riassunto.modificati} da correggere · ${riassunto.esauriti + riassunto.archiviati} da togliere · ${nCollegare} da collegare`
-              : `${riassunto.nuovi} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti · ${riassunto.archiviati} da archiviare`}
+              ? `${nPubblicare} da pubblicare · ${riassunto.modificati} da correggere · ${riassunto.esauriti + riassunto.archiviati} da togliere · ${nCollegare} da collegare${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`
+              : `${nPubblicare} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti · ${riassunto.archiviati} da archiviare${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -426,20 +454,22 @@ export function TabellaPortale({
           <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtro per stato">
             {((eSubito
               ? [
-                ["da-inviare", "Da fare", riassunto.totale, ""],
+                ["da-inviare", "Da fare", totale, ""],
                 ["togliere", "Togliere", riassunto.esauriti + riassunto.archiviati, "bg-red-500/40"],
                 ["modificato", "Correggere", riassunto.modificati, "bg-amber-400/50"],
-                ["nuovo", "Pubblicare", riassunto.nuovi - nCollegare, "bg-emerald-500/40"],
+                ["nuovo", "Pubblicare", nPubblicare, "bg-emerald-500/40"],
                 ["collegare", "Da collegare", nCollegare, ""],
+                ["completare", "Da completare", nCompletare, "bg-orange-400/50"],
                 ["tutti", "Tutti", righe.length, ""],
               ]
               : [
                 ["tutti", "Tutti", righe.length, ""],
-                ["da-inviare", "Da mandare", riassunto.totale, ""],
-                ["nuovo", "Nuovi", riassunto.nuovi, "bg-emerald-500/40"],
+                ["da-inviare", "Da mandare", totale, ""],
+                ["nuovo", "Nuovi", nPubblicare, "bg-emerald-500/40"],
                 ["modificato", "Da modificare", riassunto.modificati, "bg-amber-400/50"],
                 ["esaurito", "Esauriti", riassunto.esauriti, "bg-orange-400/50"],
                 ["archiviare", "Da archiviare", riassunto.archiviati, "bg-red-500/40"],
+                ["completare", "Da completare", nCompletare, "bg-orange-400/50"],
               ]) as [Filtro, string, number, string][]
             ).map(([k, nome, n, colore]) => (
               <button
@@ -455,6 +485,11 @@ export function TabellaPortale({
                 {nome} <span className="opacity-70">{n}</span>
               </button>
             ))}
+            {eSubito && (
+              <span className="ml-auto">
+                <SelettoreColonneLotti tipoCanale={CHIAVE_COLONNE_SUBITO} colonne={COLONNE_SUBITO} />
+              </span>
+            )}
             <button
               type="button"
               aria-pressed={filtro === "personalizzati"}
@@ -504,7 +539,7 @@ export function TabellaPortale({
           </div>
         )}
 
-        <div className="hidden items-center gap-3 border-t bg-muted/40 px-4 py-2 text-[11px] uppercase tracking-wide text-muted-foreground md:grid grid-cols-[1.25rem_6rem_minmax(6rem,1fr)_7.5rem_6.5rem_8rem_6rem_8.5rem]">
+        <div className="hidden items-center gap-3 border-t bg-muted/40 px-4 py-2 text-[11px] uppercase tracking-wide text-muted-foreground md:grid" style={{ gridTemplateColumns: griglia }}>
           <Checkbox
             checked={tutti ? true : scelti.length > 0 ? "indeterminate" : false}
             onCheckedChange={(v) => selezionaTutti(v === true)}
@@ -512,10 +547,10 @@ export function TabellaPortale({
           />
           <TitoloColonnaOrdinabile etichetta="Sku" attiva={ordinamento?.chiave === "skuCode"} direzione={ordinamento?.dir ?? "asc"} onClick={() => ordinaPer("skuCode")} />
           <TitoloColonnaOrdinabile etichetta="Opera" attiva={ordinamento?.chiave === "opera"} direzione={ordinamento?.dir ?? "asc"} onClick={() => ordinaPer("opera")} />
-          <span>Pezzi ora → dopo</span>
-          <TitoloColonnaOrdinabile etichetta="Prezzo" allineaDestra attiva={ordinamento?.chiave === "prezzo"} direzione={ordinamento?.dir ?? "asc"} onClick={() => ordinaPer("prezzo")} />
-          <span>Condizione</span>
-          <span>Descrizione</span>
+          {vede("pezzi") && <span>Pezzi ora → dopo</span>}
+          {vede("prezzo") && <TitoloColonnaOrdinabile etichetta="Prezzo" allineaDestra attiva={ordinamento?.chiave === "prezzo"} direzione={ordinamento?.dir ?? "asc"} onClick={() => ordinaPer("prezzo")} />}
+          {vede("condizione") && <span>Condizione</span>}
+          {vede("descrizione") && <span>Descrizione</span>}
           <TitoloColonnaOrdinabile etichetta="Stato" attiva={ordinamento?.chiave === "stato"} direzione={ordinamento?.dir ?? "asc"} onClick={() => ordinaPer("stato")} />
         </div>
 
@@ -527,16 +562,42 @@ export function TabellaPortale({
           <ul>
             {mostrate.map((r) => {
               const cambiato = prezziDiversi(r.prezzoOnline, r.prezzoOggi);
-              const etichettaStato = daVerificare(r) ? "Da collegare" : eSubito && r.stato === "nuovo" ? "Da pubblicare" : eSubito && (r.stato === "esaurito" || r.stato === "archiviare") ? "Da togliere" : r.stato === "nuovo" && nomePortale === "Shopify" && r.idPortale ? "Da riattivare" : r.stato === "modificato" ? r.motivi.map((m) => ETICHETTA_MOTIVO_MODIFICA[m]).join(", ") : r.esauritoOnline ? "Esaurito (online)" : ETICHETTA_STATO[r.stato];
+              const link = r.idPortale ? linkAnnunci[r.idPortale] : undefined;
+              const collegato = eSubito && r.inVetrina && !!r.idPortale;
+              const etichettaStato = manca(r) ?? (daVerificare(r) ? "Da collegare" : eSubito && r.stato === "nuovo" ? "Da pubblicare" : eSubito && (r.stato === "esaurito" || r.stato === "archiviare") ? "Da togliere" : r.stato === "nuovo" && nomePortale === "Shopify" && r.idPortale ? "Da riattivare" : r.stato === "modificato" ? r.motivi.map((m) => ETICHETTA_MOTIVO_MODIFICA[m]).join(", ") : r.esauritoOnline ? "Esaurito (online)" : ETICHETTA_STATO[r.stato]);
               return (
-                <li key={r.skuId} className={`grid grid-cols-[1.25rem_6rem_minmax(6rem,1fr)_7.5rem_6.5rem_8rem_6rem_8.5rem] items-center gap-3 border-t px-4 py-2 text-sm ${SFONDO[r.stato]}`}>
+                <li key={r.skuId} style={{ gridTemplateColumns: griglia }} className={`grid items-center gap-3 border-t px-4 py-2 text-sm ${SFONDO[r.stato]}`}>
                   <span onClickCapture={segnalaShift}>
                     <Checkbox checked={selezionati.has(r.skuId)} onCheckedChange={(v) => gestisciSeleziona(r.skuId, v === true)} aria-label={`Seleziona ${r.skuCode}`} />
                   </span>
                   <span className="font-mono text-xs"><SkuAnteprima skuId={r.skuId}>{r.skuCode}</SkuAnteprima></span>
-                  <span className="min-w-0 flex-1 truncate">
-                    {r.artista} — {r.opera}
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate">
+                      {r.artista} — {r.opera}
+                    </span>
+                    {collegato && (
+                      <span className="flex flex-wrap gap-x-2 whitespace-nowrap text-xs">
+                        {link && (
+                          <button type="button" className="underline underline-offset-4" onClick={() => apriLink(link)}>
+                            Vedi
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={pending}
+                          className="text-destructive underline underline-offset-4"
+                          onClick={() => {
+                            if (daScollegare !== r.skuId) return setDaScollegare(r.skuId);
+                            setDaScollegare(null);
+                            esegui(() => scollegaSkuAction(canaleId, r.skuId));
+                          }}
+                        >
+                          {daScollegare === r.skuId ? "Confermi?" : "Scollega"}
+                        </button>
+                      </span>
+                    )}
                   </span>
+                  {vede("pezzi") && (
                   <span className="flex items-center gap-1 text-xs">
                     <span className="text-muted-foreground">{r.inVetrina ? r.pezziOra : "—"}</span>
                     <span className="text-muted-foreground">→</span>
@@ -553,6 +614,8 @@ export function TabellaPortale({
                       </span>
                     )}
                   </span>
+                  )}
+                  {vede("prezzo") && (
                   <span className="text-right text-xs">
                     {cambiato ? (
                       <>
@@ -564,6 +627,8 @@ export function TabellaPortale({
                       euro(r.prezzoOggi)
                     )}
                   </span>
+                  )}
+                  {vede("condizione") && (
                   <span className="text-xs">
                     <CellTesto
                       valore={r.condizioneOverride}
@@ -571,9 +636,12 @@ export function TabellaPortale({
                       onSalva={(v) => salvaCella(r.skuId, "condizione", v.trim() === "" ? null : v)}
                     />
                   </span>
+                  )}
+                  {vede("descrizione") && (
                   <span>
                     <CellaDescrizione r={r} salva={(v) => salvaCella(r.skuId, "descrizione", v)} />
                   </span>
+                  )}
                   <span>
                     <span className={`inline-block rounded-full px-2 py-0.5 text-[11px] ${CHIP[r.stato]}`}>{etichettaStato}</span>
                   </span>

@@ -41,9 +41,9 @@ async function prepara(canaleId: number, letti: AnnuncioLetto[]) {
   // Gli annunci tolti possono comparire ancora per un po' come "Cancellato".
   const rimossi = new Set(prima?.rimossi ?? []);
   const validi = letti.filter((a) => !rimossi.has(a.id));
-  const noti = new Map<string, { skuId: number | null; ignorato?: boolean }>();
+  const noti = new Map<string, { skuId: number | null; ignorato?: boolean; scollegati?: number[]; link?: string }>();
   for (const a of prima?.annunci ?? []) noti.set(a.id, a);
-  for (const r of registro) if (r.idPortale) noti.set(r.idPortale, { skuId: r.skuId });
+  for (const r of registro) if (r.idPortale) noti.set(r.idPortale, { ...noti.get(r.idPortale), skuId: r.skuId });
   const annunci = abbina(validi, skus, noti);
   const collegati = new Set(annunci.flatMap((a) => (a.skuId === null ? [] : [a.skuId])));
   // Segnati online in BATCH ma senza annuncio nell'elenco appena letto.
@@ -140,6 +140,31 @@ export async function collegaAnnuncio(canaleId: number, idAnnuncio: string, codi
   await db.transaction(async (tx) => {
     if (skuId !== null) await segnaOnline(tx, canaleId, skuId, aggiornato);
     await salvaElenco(tx, { ...elenco, annunci: elenco.annunci.map((a) => (a.id === idAnnuncio ? aggiornato : a)) });
+  });
+  return { ok: true };
+}
+
+// Toglie un collegamento sbagliato: cambia solo quello che BATCH si e' segnato,
+// su Subito non succede niente. L'annuncio torna tra quelli da collegare.
+export async function scollegaSku(canaleId: number, skuId: number): Promise<{ ok: boolean; errore?: string }> {
+  const dove = and(eq(esposizioneCanale.skuId, skuId), eq(esposizioneCanale.canaleId, canaleId));
+  const [riga] = await db.select().from(esposizioneCanale).where(dove);
+  const elenco = await getElencoSubito();
+  if (!riga?.idPortale) return { ok: false, errore: "Questo sku non ha un annuncio collegato." };
+  await db.transaction(async (tx) => {
+    await tx
+      .update(esposizioneCanale)
+      .set({ inVetrina: false, quantitaCaricata: 0, prezzoCaricato: null, idPortale: null, titoloPortale: null, aggiornatoAt: new Date() })
+      .where(dove);
+    await tx.insert(storicoPortale).values({ canaleId, skuId, azione: "archiviato", dettaglio: "Annuncio Subito scollegato (resta online)" });
+    if (elenco) {
+      await salvaElenco(tx, {
+        ...elenco,
+        annunci: elenco.annunci.map((a) =>
+          a.id === riga.idPortale || a.skuId === skuId ? { ...a, skuId: null, scollegati: [...(a.scollegati ?? []), skuId] } : a
+        ),
+      });
+    }
   });
   return { ok: true };
 }

@@ -58,6 +58,8 @@ export async function generaPacchetto(canaleId: number, skuIds: number[]): Promi
   for (const { r, azione } of candidate) {
     if (righe.length >= BLOCCO_MASSIMO) break;
     usate++;
+    // Senza righe scelte, chi non ha foto o prezzo ("da completare") si salta in silenzio.
+    if (scelti.size === 0 && azione === "pubblica" && (r.mancaPrezzo || !foto.get(r.skuId)?.length)) continue;
     const s = perId.get(r.skuId)!;
     const dati = { ...s, condizione: r.condizioneOverride, descrizione: r.descrizioneOverride };
     const riga: RigaPacchetto = {

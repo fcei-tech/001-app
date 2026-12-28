@@ -44,7 +44,9 @@ const misura = (v: string | null) => (v && Number(v) > 0 ? String(Number(v)).rep
 export function descrizioneSubito(s: SkuSubito): string {
   const l = misura(s.larghezza);
   const a = misura(s.altezza);
-  const supporto = /tela/i.test(s.supporto ?? "") ? "tela (linen backed)" : (s.supporto ?? "").toLowerCase();
+  // In Magazzino il supporto e' "F" (carta) o "T" (tela): mai la sigla nel testo.
+  const sigla = (s.supporto ?? "").trim();
+  const supporto = /^t$|tela/i.test(sigla) ? "tela (linen backed)" : /^f$|carta/i.test(sigla) ? "carta" : sigla.toLowerCase();
   const scheda = s.descrizione?.trim()
     ? [s.descrizione.trim()]
     : [

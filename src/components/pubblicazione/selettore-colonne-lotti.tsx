@@ -78,6 +78,17 @@ function scrivi(chiave: string, next: Preferenza) {
   listeners.forEach((l) => l());
 }
 
+// Quali colonne sono visibili, per chi disegna da se' la tabella (Subito).
+export function useColonneVisibili(tipoCanale: string, colonne: ColonnaLottiBatch[]): Preferenza {
+  const chiave = chiaveStorage(tipoCanale);
+  const defaults = useMemo<Preferenza>(() => Object.fromEntries(colonne.map((c) => [c.id, c.defaultVisibile])), [colonne]);
+  return useSyncExternalStore(
+    sottoscrivi,
+    () => leggiSalvate(chiave, defaults),
+    () => defaults
+  );
+}
+
 export function SelettoreColonneLotti({
   tipoCanale,
   colonne,

@@ -1,7 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { anteprimaElenco, applicaElenco, collegaAnnuncio, type AnteprimaElenco } from "@/db/subito-queries";
+import { anteprimaElenco, applicaElenco, collegaAnnuncio, scollegaSku, type AnteprimaElenco } from "@/db/subito-queries";
 import type { AnnuncioLetto } from "@/lib/subito-allinea";
 import { applicaEsiti, generaPacchetto, riepilogoEsiti, type Pacchetto, type RiepilogoEsiti } from "@/db/subito-pacchetto-queries";
 import type { Esito as EsitoSubito } from "@/lib/subito-pacchetto";
@@ -39,6 +39,14 @@ export async function applicaElencoAction(canaleId: number, annunci: AnnuncioLet
 export async function collegaAnnuncioAction(canaleId: number, idAnnuncio: string, codice: string | null) {
   return prova(async () => {
     const r = await collegaAnnuncio(canaleId, idAnnuncio, codice);
+    if (r.ok) aggiorna(canaleId);
+    return r;
+  });
+}
+
+export async function scollegaSkuAction(canaleId: number, skuId: number) {
+  return prova(async () => {
+    const r = await scollegaSku(canaleId, skuId);
     if (r.ok) aggiorna(canaleId);
     return r;
   });

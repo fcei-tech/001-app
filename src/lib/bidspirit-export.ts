@@ -92,6 +92,9 @@ export function generaRigaBidspirit(
   set("inventoryId", riga.skuCode);
   set("startPrice", Math.ceil((riserva * BIDSPIRIT_PERCENTUALE_START_SU_RISERVA) / 100));
   set("reservedPrice", riserva);
+  // Vendita dopo l'asta: mai sotto la riserva (2026-12-28). Vuota, i lotti
+  // erano stati venduti al prezzo di partenza.
+  if (riserva > 0) set("postSalePrice", riserva);
   set("minEstimate", stima);
   set("maxEstimate", Math.round(stima * (1 + BIDSPIRIT_PERCENTUALE_MAX_ESTIMATE / 100) * 100) / 100);
   set("mainLangName", `${sku.artista} - ${sku.opera}`);

@@ -14,6 +14,7 @@ import {
 import { leggiElencoSubito, type AnnuncioLetto } from "@/lib/subito-allinea";
 import type { AnnuncioDaCollegare, AnteprimaElenco } from "@/db/subito-queries";
 import type { RiepilogoEsiti } from "@/db/subito-pacchetto-queries";
+import { apriLink } from "@/lib/apri-link";
 import { leggiEsiti, type Esito } from "@/lib/subito-pacchetto";
 
 // Soglie gratuite Subito (assistenza.subito.it, lette il 2026-12-28).
@@ -209,6 +210,11 @@ export function AllineaSubito({
               <li key={a.id} className="text-sm">
                 <div className="font-medium">
                   {a.titolo} · {euro(a.prezzo)}
+                  {a.link && (
+                    <button type="button" className="ml-3 text-xs font-normal underline underline-offset-4" onClick={() => apriLink(a.link!)}>
+                      Vedi annuncio
+                    </button>
+                  )}
                 </div>
                 <ul className="mt-1 flex flex-col gap-1">
                   {a.candidati.map((c) => (

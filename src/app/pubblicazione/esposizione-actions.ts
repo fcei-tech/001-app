@@ -25,7 +25,7 @@ import {
 } from "@/db/portale-queries";
 import type { Annullabile } from "@/lib/esposizione";
 import type { VoceAllineamento } from "@/lib/allinea-portale";
-import type { RigaFile, RigaPortale } from "@/lib/tabella-portale";
+import { cosaManca, type RigaFile, type RigaPortale } from "@/lib/tabella-portale";
 import {
   ETICHETTA_SCARTO_EBAY,
   generaCsvEbayAdd,
@@ -435,7 +435,10 @@ export async function scartaFileAction(canaleId: number): Promise<EsitoEsposizio
 export async function segnaFattoAction(canaleId: number, skuIds?: number[]): Promise<EsitoEsposizione> {
   try {
     const canale = await getCanaleById(canaleId);
+    // Senza righe scelte, chi e' "da completare" non si registra come fatto.
+    const scelte = !!skuIds && skuIds.length > 0;
     const righe = righeDaInviare(await getTabellaCanale(canaleId), skuIds)
+      .filter((r) => scelte || cosaManca(r, canale?.nome ?? "") === null)
       .map((r) => rigaFileDa(r, canale?.nome === "Shopify"))
       .filter((r): r is RigaFile => r !== null);
     if (righe.length === 0) return { ok: false, errore: "Niente da registrare." };

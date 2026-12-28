@@ -1,6 +1,6 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "./index";
-import { bloccoSkuCanale, esposizioneCanale, filePortale, overridePortale, sku, storicoPortale } from "./schema";
+import { bloccoSkuCanale, esposizioneCanale, filePortale, fotoSku, overridePortale, sku, storicoPortale } from "./schema";
 import { getBaseSku, getCanaliStatici, type CanaleStatico } from "./esposizione-queries";
 import { disponibileLibero, prezziDiversi, prezzoPerPortale, quantitaDaCaricare } from "@/lib/esposizione";
 import { getRegolePrezzi } from "./impostazioni-app-queries";
@@ -8,6 +8,7 @@ import type { VoceAllineamento } from "@/lib/allinea-portale";
 import {
   azioneDaStato,
   calcolaRigaPortale,
+  cosaManca,
   ETICHETTA_MOTIVO_MODIFICA,
   type AzioneFile,
   type RigaFile,
@@ -19,14 +20,16 @@ import {
 // Tutto il calcolo e' in memoria (~1300 sku x pochi portali).
 
 export async function calcolaTabelle(): Promise<{ canali: CanaleStatico[]; righe: Map<number, RigaPortale[]> }> {
-  const [canali, base, esposti, blocchi, override, regole] = await Promise.all([
+  const [canali, base, esposti, blocchi, override, regole, conFoto] = await Promise.all([
     getCanaliStatici(),
     getBaseSku(),
     db.select().from(esposizioneCanale),
     db.select().from(bloccoSkuCanale),
     db.select().from(overridePortale),
     getRegolePrezzi(),
+    db.selectDistinct({ skuId: fotoSku.skuId }).from(fotoSku),
   ]);
+  const skuConFoto = new Set(conFoto.map((f) => f.skuId));
   const regMap = new Map(esposti.map((e) => [`${e.skuId}:${e.canaleId}`, e]));
   const bloccoMap = new Map(blocchi.map((b) => [`${b.skuId}:${b.canaleId}`, b.motivo]));
   const ovMap = new Map(override.map((o) => [`${o.skuId}:${o.canaleId}`, o]));
@@ -49,6 +52,7 @@ export async function calcolaTabelle(): Promise<{ canali: CanaleStatico[]; righe
         bloccatoQui: s.bloccatoVendita || motivoBlocco !== undefined,
         ritirato: !s.bloccatoVendita && motivoBlocco === "ritiro",
         libero,
+        haFoto: skuConFoto.has(s.id),
         quantitaAutomatica: quantitaDaCaricare(libero, c.impostazioni, regole.fasceQuantita),
         prezzoOggi: prezzoPerPortale(c.nome, s, regole),
         reg: reg
@@ -83,7 +87,8 @@ export async function getTabellaCanale(canaleId: number): Promise<RigaPortale[]>
 export async function calcolaDaFare(): Promise<{ canali: CanaleStatico[]; righe: Map<number, RigaPortale[]> }> {
   const { canali, righe } = await calcolaTabelle();
   const pending = new Map<number, RigaPortale[]>();
-  for (const [id, lista] of righe) pending.set(id, lista.filter((r) => r.stato !== "online"));
+  const nomi = new Map(canali.map((c) => [c.id, c.nome]));
+  for (const [id, lista] of righe) pending.set(id, lista.filter((r) => r.stato !== "online" && cosaManca(r, nomi.get(id) ?? "") === null));
   return { canali, righe: pending };
 }
 

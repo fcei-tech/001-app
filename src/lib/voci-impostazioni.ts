@@ -1,35 +1,38 @@
 // Voci del menu "Impostazioni": un solo elenco, uguale in tutte le pagine.
-// Raggruppate per SCOPO (2026-11-25): chi e dove, catalogo, sicurezza dei dati,
-// aiuto. Gli indirizzi non cambiano. "icona" e' il nome di un'icona lucide
+// Raggruppate per SCOPO (2026-12-28): vendita, magazzino, scheda sku,
+// controlli e copie, aiuto. Gli indirizzi non cambiano. "icona" e' il nome di un'icona lucide
 // (vedi sezioni-laterali.tsx); "pericolo" colora la voce di rosso.
 export type VoceImpostazioni = { href: string; etichetta: string; icona: string; pericolo?: boolean };
 export type GruppoImpostazioni = { titolo: string; voci: VoceImpostazioni[] };
 
 export const GRUPPI_IMPOSTAZIONI: GruppoImpostazioni[] = [
   {
-    titolo: "Chi e dove",
+    titolo: "Vendita",
+    voci: [
+      { href: "/archivi/portali", etichetta: "Portali", icona: "store" },
+      { href: "/archivi/regole-prezzi", etichetta: "Regole prezzi", icona: "euro" },
+    ],
+  },
+  {
+    titolo: "Magazzino",
     voci: [
       { href: "/archivi/proprietari", etichetta: "Proprietari", icona: "users" },
       { href: "/archivi/depositi", etichetta: "Depositi", icona: "warehouse" },
-      { href: "/archivi/portali", etichetta: "Portali", icona: "store" },
     ],
   },
   {
-    titolo: "Catalogo",
+    titolo: "Scheda sku",
     voci: [
       { href: "/archivi/tag", etichetta: "Tag", icona: "tags" },
       { href: "/archivi/campi-sku", etichetta: "Campi personalizzati", icona: "list-plus" },
-      { href: "/archivi/regole-prezzi", etichetta: "Regole prezzi", icona: "euro" },
-      // Spostato qui da "Sicurezza dei dati" il 2026-11-25: e' un controllo di
-      // completezza del catalogo prima di pubblicare, non una cosa di sicurezza.
-      { href: "/sistema/controllo-dati", etichetta: "Controllo dati", icona: "shield-check" },
     ],
   },
   {
-    titolo: "Sicurezza dei dati",
+    titolo: "Controlli e copie",
     voci: [
-      { href: "/sistema/dati", etichetta: "Copie di sicurezza", icona: "database-backup" },
+      { href: "/sistema/controllo-dati", etichetta: "Controllo dati", icona: "shield-check" },
       { href: "/sistema/pulizia", etichetta: "Pulizia dati", icona: "eraser" },
+      { href: "/sistema/dati", etichetta: "Copie di sicurezza", icona: "database-backup" },
       { href: "/sistema/zona-pericolo", etichetta: "Zona pericolo", icona: "triangle-alert", pericolo: true },
     ],
   },

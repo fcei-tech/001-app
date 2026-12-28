@@ -93,6 +93,27 @@ export const ETICHETTE_ARTISTA_GENERICO = [
   "anonymous",
 ];
 
+// Catawiki rimanda indietro i titoli tutti in maiuscolo (commento
+// dell'esperto, 2026-12-28). Vale solo per i testi senza nessuna minuscola:
+// quelli scritti gia' misti restano come sono.
+const PAROLE_MINUSCOLE = new Set(
+  "a al alla and at con da de degli dei del della delle des di du e ed et for gli i il in la le les lo of on per su the to un una".split(" "),
+);
+
+export function iniziali(testo: string): string {
+  if (testo !== testo.toUpperCase() || testo === testo.toLowerCase()) return testo;
+  let prima = true;
+  return testo.toLowerCase().replace(/\p{L}+/gu, (parola: string, posizione: number, intero: string) => {
+    const eraPrima = prima;
+    prima = false;
+    if (/^(ii|iii|iv|vi|vii|viii|ix|xi|xii)$/.test(parola)) return parola.toUpperCase();
+    // Minuscole solo le paroline isolate tra spazi (non "L'", "A.B.", "E-...").
+    const isolata = intero[posizione - 1] === " " && intero[posizione + parola.length] === " ";
+    if (!eraPrima && isolata && PAROLE_MINUSCOLE.has(parola)) return parola;
+    return parola[0].toUpperCase() + parola.slice(1);
+  });
+}
+
 export function normalizzaArtistaCatawiki(artista: string): string {
   const pulito = artista.trim();
   if (ETICHETTE_ARTISTA_GENERICO.includes(pulito.toLowerCase())) return "anonymous";
