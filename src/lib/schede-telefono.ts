@@ -8,7 +8,7 @@ export const VERSIONE_SCHEDE = 1;
 export const SOGLIA_CATAWIKI_SCHEDE = 200;
 
 export type SchedaTelefono = {
-  codice: string; // Z-NNNNN, dal blocco prenotato
+  codice: string; // numero usato sul telefono: serve solo a distinguere gli articoli nello zip. Lo sku lo assegna BATCH.
   proprieta: "FP" | "CV";
   artista: string;
   opera: string;
@@ -51,8 +51,7 @@ export function leggiFileSchede(grezzo: unknown): FileSchede {
   if (o.versione !== VERSIONE_SCHEDE) throw new Error(`Versione del file ${o.versione} non supportata da questa versione di BATCH.`);
   const schede = o.schede.map((s, i): SchedaTelefono => {
     const x = s as Partial<SchedaTelefono>;
-    const codice = testo(x.codice);
-    if (!/^Z-\d+$/.test(codice)) throw new Error(`Scheda ${i + 1}: codice "${codice}" non valido.`);
+    const codice = testo(x.codice) || `articolo-${i + 1}`;
     return {
       codice,
       proprieta: x.proprieta === "CV" ? "CV" : "FP",
@@ -82,7 +81,8 @@ export function leggiFileSchede(grezzo: unknown): FileSchede {
   });
   const visti = new Set<string>();
   for (const s of schede) {
-    if (visti.has(s.codice)) throw new Error(`Codice ${s.codice} ripetuto nello zip.`);
+    // Due articoli con lo stesso numero restano distinti (lo sku lo da' BATCH).
+    while (visti.has(s.codice)) s.codice = `${s.codice}+`;
     visti.add(s.codice);
   }
   return { formato: FORMATO_SCHEDE, versione: VERSIONE_SCHEDE, creato: testo(o.creato), schede };

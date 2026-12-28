@@ -9,14 +9,24 @@ import { leggiFileSchede, mancaNellaScheda, type SchedaTelefono } from "@/lib/sc
 import { anteprimaSchede, creaSkuDaScheda, type VoceAnteprimaScheda } from "./actions";
 import { caricaUnaFotoSku } from "@/app/magazzino/actions";
 
-type Scelta = "rinomina" | "ignora";
-type Esito = { creati: { vecchio: string; nuovo: string; foto: number }[]; saltati: string[]; errori: string[] };
+type Esito = { creati: { nuovo: string; nome: string; foto: number }[]; saltati: string[]; errori: string[] };
 
 const norm = (x: string) => x.trim().toLowerCase().replace(/\s+/g, " ");
 
 function mimeDaNome(n: string) {
   const e = n.split(".").pop()?.toLowerCase();
   return e === "png" ? "image/png" : e === "webp" ? "image/webp" : e === "heic" ? "image/heic" : "image/jpeg";
+}
+
+// Riconosce lo stesso articolo caricato due volte: testi e prima foto.
+async function impronta(s: SchedaTelefono, foto: Map<string, VoceZip>): Promise<string> {
+  const testo = new TextEncoder().encode([s.artista, s.opera, s.larghezza, s.altezza, s.anno, s.proprieta].join("|").toLowerCase());
+  const immagine = s.foto[0] ? await foto.get(s.foto[0])!.leggi() : new Uint8Array();
+  const tutto = new Uint8Array(testo.length + immagine.length);
+  tutto.set(testo);
+  tutto.set(immagine, testo.length);
+  const h = await crypto.subtle.digest("SHA-256", tutto);
+  return Array.from(new Uint8Array(h), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 export function ImportaSchedeFlow({
@@ -38,7 +48,7 @@ export function ImportaSchedeFlow({
   const [schede, setSchede] = React.useState<SchedaTelefono[] | null>(null);
   const [voci, setVoci] = React.useState<VoceAnteprimaScheda[]>([]);
   const [voceFoto, setVoceFoto] = React.useState<Map<string, VoceZip>>(new Map());
-  const [scelte, setScelte] = React.useState<Record<string, Scelta>>({});
+  const [impronte, setImpronte] = React.useState<Record<string, string>>({});
   const [deposito, setDeposito] = React.useState<number | null>(depositoIniziale);
   // Scelte per TESTO non riconosciuto (chiave = testo normalizzato): valgono per tutte le schede che lo usano.
   const [depositoTesto, setDepositoTesto] = React.useState<Record<string, number>>({});
@@ -61,13 +71,15 @@ export function ImportaSchedeFlow({
       const letto = leggiFileSchede(JSON.parse(testo));
       const mappa = new Map<string, VoceZip>();
       for (const v of voci) if (v.nome.startsWith("foto/")) mappa.set(v.nome.slice(5), v);
-      for (const s of letto.schede) for (const f of s.foto) if (!mappa.has(f)) throw new Error(`Nello zip manca la foto ${f} dell'articolo ${s.codice}.`);
-      const r = await anteprimaSchede(JSON.stringify(letto));
+      for (const s of letto.schede) for (const f of s.foto) if (!mappa.has(f)) throw new Error(`Nello zip manca la foto ${f} dell'articolo ${s.artista} — ${s.opera}.`);
+      const calcolate: Record<string, string> = {};
+      for (const s of letto.schede) calcolate[s.codice] = await impronta(s, mappa);
+      const r = await anteprimaSchede(JSON.stringify(letto), calcolate);
       if (!r.ok) throw new Error(r.errore);
       setSchede(letto.schede);
       setVoci(r.voci);
       setVoceFoto(mappa);
-      setScelte({});
+      setImpronte(calcolate);
       setDepositoTesto({});
       setProprietarioTesto({});
       setTipoTesto({});
@@ -106,9 +118,7 @@ export function ImportaSchedeFlow({
   const gProp = gruppi((s) => s.proprietario, propRiconosciuto);
   const gTipo = gruppi((s) => s.tipo, tipoRiconosciuto);
   const daRisolvere = gDep.length + gProp.length + gTipo.length;
-  const conflitti = voci.filter((v) => v.stato === "conflitto");
-  const nonDecisi = conflitti.filter((v) => !scelte[v.codice]).length;
-  const daCreare = voci.filter((v) => v.stato === "nuova" || (v.stato === "conflitto" && scelte[v.codice] === "rinomina"));
+  const daCreare = voci.filter((v) => v.stato === "nuova");
 
   async function conferma() {
     if (!schede || deposito === null || tipo === null) return;
@@ -118,15 +128,15 @@ export function ImportaSchedeFlow({
     let fatte = 0;
     for (const v of voci) {
       const s = schede.find((x) => x.codice === v.codice)!;
-      const rinomina = v.stato === "conflitto" && scelte[v.codice] === "rinomina";
-      if (v.stato === "gia_presente" || (v.stato === "conflitto" && !rinomina)) {
-        out.saltati.push(v.codice);
+      const nome = `${s.artista} — ${s.opera}`;
+      if (v.stato === "gia_presente") {
+        out.saltati.push(`${nome} (${v.skuEsistente})`);
         continue;
       }
-      setLavoro(`Creo ${v.codice} (${++fatte}/${daCreare.length})…`);
-      const r = await creaSkuDaScheda(json, v.codice, depositoDi(s) ?? deposito, tipoDi(s) ?? tipo, rinomina, proprietarioDi(s));
+      setLavoro(`Creo ${nome} (${++fatte}/${daCreare.length})…`);
+      const r = await creaSkuDaScheda(json, v.codice, depositoDi(s) ?? deposito, tipoDi(s) ?? tipo, impronte[v.codice], proprietarioDi(s));
       if (!r.ok || !r.skuId) {
-        out.errori.push(`${v.codice}: ${r.errore ?? "errore"}`);
+        out.errori.push(`${nome}: ${r.errore ?? "errore"}`);
         continue;
       }
       if (r.tagNonTrovati && r.tagNonTrovati.length) out.errori.push(`${r.codice}: tag non trovati in BATCH e non assegnati: ${r.tagNonTrovati.join(", ")}`);
@@ -136,7 +146,9 @@ export function ImportaSchedeFlow({
         const bytes = await voceFoto.get(s.foto[i])!.leggi();
         const fd = new FormData();
         fd.set("skuId", String(r.skuId));
-        fd.set("foto", new File([new Uint8Array(bytes)], s.foto[i], { type: mimeDaNome(s.foto[i]) }));
+        // Il file prende il nome dallo sku assegnato (Z-01234_a.jpg).
+        const nomeFoto = `${r.codice}_${String.fromCharCode(97 + i)}.${s.foto[i].split(".").pop()}`;
+        fd.set("foto", new File([new Uint8Array(bytes)], nomeFoto, { type: mimeDaNome(s.foto[i]) }));
         const f = await caricaUnaFotoSku(fd);
         if (!f.ok) {
           out.errori.push(`${r.codice}, foto ${i + 1}: ${f.errore ?? "caricamento non riuscito"} (le foto successive non sono state caricate: riprova dalla scheda sku)`);
@@ -144,7 +156,7 @@ export function ImportaSchedeFlow({
         }
         caricate++;
       }
-      out.creati.push({ vecchio: r.codiceOriginale ?? v.codice, nuovo: r.codice ?? v.codice, foto: caricate });
+      out.creati.push({ nuovo: r.codice ?? "", nome, foto: caricate });
     }
     setEsito(out);
     setSchede(null);
@@ -257,25 +269,15 @@ export function ImportaSchedeFlow({
                 const salto = v.stato === "gia_presente";
                 return (
                   <div key={s.codice} className="grid gap-x-3 gap-y-0.5 px-6 py-2 text-sm sm:grid-cols-[7rem_1fr_auto]">
-                    <span className="font-mono text-xs">{s.codice} <span className="text-muted-foreground">{s.proprieta}</span></span>
+                    <span className="text-xs text-muted-foreground">{schede.indexOf(s) + 1}. {s.proprieta}</span>
                     <span className="min-w-0 truncate">{s.artista} — {s.opera} <span className="text-xs text-muted-foreground">· {s.foto.length} foto</span></span>
                     <span className={m.length ? "text-xs text-warning" : "text-xs text-success"}>{m.length ? `Mancano: ${m.join(", ")}` : "Completa"}</span>
                     <span />
                     <span className="text-xs text-muted-foreground sm:col-span-2">
                       {salto
-                        ? "già in BATCH: salto"
+                        ? `già in BATCH come ${v.skuEsistente}: salto`
                         : `Deposito ${nomeDi(depositi, depositoDi(s))} · Proprietario ${nomeDi(proprietari, proprietarioDi(s))} · Tipo ${nomeDi(tipi, tipoDi(s))}${s.quantita > 1 ? ` · Qtà ${s.quantita}` : ""}`}
                     </span>
-                    {v.stato === "conflitto" && (
-                      <span className="flex flex-wrap items-center gap-1 sm:col-span-3">
-                        <span className="text-xs">In BATCH c&apos;è: <b>{v.esistente?.artista}</b> — {v.esistente?.opera}</span>
-                        {(["rinomina", "ignora"] as const).map((o) => (
-                          <Button key={o} size="sm" type="button" variant={scelte[s.codice] === o ? "default" : "outline"} onClick={() => setScelte({ ...scelte, [s.codice]: o })}>
-                            {o === "rinomina" ? "Rinomina" : "Ignora"}
-                          </Button>
-                        ))}
-                      </span>
-                    )}
                   </div>
                 );
               })}
@@ -285,9 +287,9 @@ export function ImportaSchedeFlow({
           <Card className="sticky bottom-4 z-20 shadow-lg">
             <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
               <p className="text-sm text-muted-foreground">
-                {lavoro ?? (nonDecisi > 0 ? `Mancano ${nonDecisi} scelte sui codici in conflitto.` : `Verranno creati ${daCreare.length} sku con le loro foto.`)}
+                {lavoro ?? `Verranno creati ${daCreare.length} sku nuovi con le loro foto.`}
               </p>
-              <Button size="lg" onClick={conferma} disabled={occupato || nonDecisi > 0 || daCreare.length === 0 || deposito === null || tipo === null}>
+              <Button size="lg" onClick={conferma} disabled={occupato || daCreare.length === 0 || deposito === null || tipo === null}>
                 {occupato ? <Loader2 className="animate-spin" /> : null} Conferma e importa
               </Button>
             </CardContent>
@@ -302,14 +304,17 @@ export function ImportaSchedeFlow({
               <CheckCircle2 className="size-5 text-success" /> Creati {esito.creati.length} sku
               {esito.saltati.length ? `, saltati ${esito.saltati.length}` : ""}.
             </p>
-            {esito.creati.some((c) => c.vecchio !== c.nuovo) && (
+            {esito.creati.length > 0 && (
               <div>
-                <p className="font-medium">Codici cambiati (correggili nel file Excel):</p>
+                <p className="font-medium">Sku assegnati:</p>
                 <ul className="list-disc pl-5">
-                  {esito.creati.filter((c) => c.vecchio !== c.nuovo).map((c) => (
-                    <li key={c.nuovo}><span className="font-mono text-xs">{c.vecchio}</span> → <span className="font-mono text-xs">{c.nuovo}</span></li>
+                  {esito.creati.map((c) => (
+                    <li key={c.nuovo}>
+                      <span className="font-mono text-xs">{c.nuovo}</span> {c.nome}
+                    </li>
                   ))}
                 </ul>
+                <p className="text-xs text-muted-foreground">Per il file Excel usa &quot;Righe per Excel&quot; di BATCH.</p>
               </div>
             )}
             {esito.errori.length > 0 && (

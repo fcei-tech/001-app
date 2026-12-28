@@ -3,31 +3,47 @@
 import { revalidatePath } from "next/cache";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
-import { movimentiMagazzino, sku, skuTag, tag } from "@/db/schema";
+import { impostazioniApp, movimentiMagazzino, sku, skuTag, tag } from "@/db/schema";
 import { prossimoSkuLibero } from "@/db/codici-sku-queries";
 import { leggiFileSchede, type SchedaTelefono } from "@/lib/schede-telefono";
 import { somiglianzaTesti } from "@/lib/excel-import-plan";
 
-export type StatoScheda = "nuova" | "gia_presente" | "conflitto";
-export type VoceAnteprimaScheda = {
-  codice: string;
-  stato: StatoScheda;
-  esistente?: { artista: string; opera: string };
-};
+export type StatoScheda = "nuova" | "gia_presente";
+export type VoceAnteprimaScheda = { codice: string; stato: StatoScheda; skuEsistente?: string };
 
-// Passo 1: nessuna scrittura. Per ogni scheda dice se il codice e' libero,
-// se e' lo stesso poster gia' in BATCH (si salta) o se e' un altro poster.
-export async function anteprimaSchede(json: string): Promise<{ ok: true; voci: VoceAnteprimaScheda[] } | { ok: false; errore: string }> {
+// Articoli gia' entrati: impronta (foto e testi) -> sku creato. Serve a non
+// creare doppioni se lo stesso zip viene caricato due volte.
+const CHIAVE_IMPORTATE = "schede_importate";
+
+async function getImportate(): Promise<Record<string, string>> {
+  const riga = await db.query.impostazioniApp.findFirst({ where: eq(impostazioniApp.chiave, CHIAVE_IMPORTATE) });
+  return (riga?.valore as Record<string, string> | undefined) ?? {};
+}
+
+async function skuGiaImportato(importate: Record<string, string>, impronta: string | undefined): Promise<string | null> {
+  const codice = impronta ? importate[impronta] : undefined;
+  if (!codice) return null;
+  // Se lo sku e' stato poi cancellato, l'articolo si puo' reimportare.
+  return (await db.query.sku.findFirst({ where: eq(sku.skuCode, codice) })) ? codice : null;
+}
+
+// Passo 1: nessuna scrittura. impronte = codice scheda -> impronta.
+export async function anteprimaSchede(
+  json: string,
+  impronte: Record<string, string>
+): Promise<{ ok: true; voci: VoceAnteprimaScheda[] } | { ok: false; errore: string }> {
   try {
     const file = leggiFileSchede(JSON.parse(json));
+    const importate = await getImportate();
     const voci: VoceAnteprimaScheda[] = [];
     for (const s of file.schede) {
-      const e = await db.query.sku.findFirst({ where: eq(sku.skuCode, s.codice) });
-      if (!e) voci.push({ codice: s.codice, stato: "nuova" });
-      else {
-        const stesso = somiglianzaTesti(s.artista, e.artista) >= 0.5 && somiglianzaTesti(s.opera, e.opera) >= 0.5;
-        voci.push({ codice: s.codice, stato: stesso ? "gia_presente" : "conflitto", esistente: { artista: e.artista, opera: e.opera } });
+      let gia = await skuGiaImportato(importate, impronte[s.codice]);
+      // Zip vecchi, importati quando il codice del telefono era lo sku.
+      if (!gia) {
+        const e = await db.query.sku.findFirst({ where: eq(sku.skuCode, s.codice) });
+        if (e && somiglianzaTesti(s.artista, e.artista) >= 0.5 && somiglianzaTesti(s.opera, e.opera) >= 0.5) gia = e.skuCode;
       }
+      voci.push(gia ? { codice: s.codice, stato: "gia_presente", skuEsistente: gia } : { codice: s.codice, stato: "nuova" });
     }
     return { ok: true, voci };
   } catch (err) {
@@ -40,17 +56,16 @@ function dec(v: string, decimali: number): string | null {
   return v.trim() !== "" && Number.isFinite(n) ? n.toFixed(decimali) : null;
 }
 
-// Passo 2, una scheda per volta: crea lo sku, il carico e segna lo sku come
-// gia' riportato su Excel (il file righe e' uscito dal telefono). Con
-// rinomina=true la scheda prende il primo codice libero.
+// Passo 2, una scheda per volta: assegna il primo sku libero, crea lo sku e il
+// carico. Lo sku resta "da riportare" nelle Righe per Excel.
 export async function creaSkuDaScheda(
   json: string,
   codice: string,
   depositoId: number,
   tipoId: number,
-  rinomina: boolean,
+  impronta: string,
   proprietarioId: number | null = null
-): Promise<{ ok: boolean; errore?: string; skuId?: number; codice?: string; codiceOriginale?: string; tagNonTrovati?: string[] }> {
+): Promise<{ ok: boolean; errore?: string; skuId?: number; codice?: string; tagNonTrovati?: string[] }> {
   try {
     const file = leggiFileSchede(JSON.parse(json));
     const s: SchedaTelefono | undefined = file.schede.find((x) => x.codice === codice);
@@ -65,9 +80,10 @@ export async function creaSkuDaScheda(
         });
     if (!proprietario) return { ok: false, errore: `Manca un proprietario attivo di tipo ${s.proprieta === "FP" ? "azienda" : "soci"}.` };
 
-    const esiste = await db.query.sku.findFirst({ where: eq(sku.skuCode, s.codice) });
-    if (esiste && !rinomina) return { ok: false, errore: `Il codice ${s.codice} esiste gia'.` };
-    const codiceFinale = rinomina ? await prossimoSkuLibero() : s.codice;
+    const importate = await getImportate();
+    const gia = await skuGiaImportato(importate, impronta);
+    if (gia) return { ok: false, errore: `Gia' importato come ${gia}.` };
+    const codiceFinale = await prossimoSkuLibero();
 
     const valori = {
       larghezza: dec(s.larghezza, 1),
@@ -81,13 +97,6 @@ export async function creaSkuDaScheda(
       prezzoBidspirit: dec(s.prezzoBidspirit, 2),
       riservaBidspirit: dec(s.riservaBidspirit, 2),
     };
-    const valoriExcel: Record<string, string> = { artista: s.artista, opera: s.opera };
-    const NEL_FILE_RIGHE = ["larghezza", "altezza", "valoreCarico", "prezzoEbay", "prezzoCatawiki", "riservaCatawiki"];
-    for (const [k, v] of Object.entries(valori)) if (v !== null && NEL_FILE_RIGHE.includes(k)) valoriExcel[k] = v;
-    if (s.supporto) valoriExcel.supporto = s.supporto;
-    if (s.anno) valoriExcel.anno = s.anno;
-    if (s.note) valoriExcel.note = s.note;
-
     const nomiTag = s.tag.split(/[,;]/).map((x) => x.trim()).filter(Boolean);
     const tuttiITag = nomiTag.length ? await db.select({ id: tag.id, nome: tag.nome }).from(tag) : [];
     const tagNonTrovati: string[] = [];
@@ -104,8 +113,6 @@ export async function creaSkuDaScheda(
           note: s.note || null,
           condizione: s.condizione as "A" | "A-" | "B+" | "B" | "B-" | "C",
           tipoId,
-          valoriExcel,
-          riportatoExcelAt: new Date(),
         })
         .returning();
       // Tag scritti sul telefono (separati da virgola): quelli che esistono già in BATCH vengono assegnati.
@@ -122,10 +129,15 @@ export async function creaSkuDaScheda(
         quantitaDelta: s.quantita,
         note: "Da BATCH Web",
       });
+      const valore = { ...importate, [impronta]: codiceFinale };
+      await tx
+        .insert(impostazioniApp)
+        .values({ chiave: CHIAVE_IMPORTATE, valore })
+        .onConflictDoUpdate({ target: impostazioniApp.chiave, set: { valore, updatedAt: new Date() } });
       return n.id;
     });
     revalidatePath("/");
-    return { ok: true, skuId, codice: codiceFinale, codiceOriginale: s.codice, tagNonTrovati };
+    return { ok: true, skuId, codice: codiceFinale, tagNonTrovati };
   } catch (err) {
     return { ok: false, errore: err instanceof Error ? err.message : "Errore nella creazione dello sku." };
   }

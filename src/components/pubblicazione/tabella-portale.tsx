@@ -28,6 +28,7 @@ import {
   type FileGenerato,
 } from "@/app/pubblicazione/esposizione-actions";
 import { useSelezioneMultipla } from "@/lib/selezione-multipla";
+import { generaPacchettoAction } from "@/app/pubblicazione/subito-actions";
 import {
   ETICHETTA_MOTIVO_MODIFICA,
   ETICHETTA_STATO,
@@ -37,8 +38,9 @@ import {
 } from "@/lib/tabella-portale";
 import { prezziDiversi } from "@/lib/esposizione";
 import { pl } from "@/lib/plurale";
+import { contaElencoSku, leggiElencoSku } from "@/lib/elenco-sku";
 
-type Filtro = "tutti" | "da-inviare" | "nuovo" | "modificato" | "esaurito" | "archiviare" | "personalizzati";
+type Filtro = "tutti" | "da-inviare" | "nuovo" | "modificato" | "esaurito" | "archiviare" | "personalizzati" | "togliere" | "collegare";
 
 const euro = (n: number | null) => (n === null ? "—" : `${n.toFixed(2).replace(".", ",")} €`);
 
@@ -123,6 +125,7 @@ export function TabellaPortale({
   file,
   tagDisponibili,
   tagPerSku,
+  skuDaCollegare = [],
 }: {
   canaleId: number;
   nomePortale: string;
@@ -131,11 +134,13 @@ export function TabellaPortale({
   // id sku -> id dei tag dello sku; il filtro tiene gli sku che hanno TUTTI i tag scelti.
   tagPerSku: Record<number, number[]>;
   file: { nomi: string[]; creatoAtTesto: string; righe: number } | null;
+  // Solo Subito: sku forse gia' online con un annuncio ancora da collegare.
+  skuDaCollegare?: number[];
 }) {
   const router = useRouter();
   const [pending, start] = useTransition();
   const [cerca, setCerca] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>("tutti");
+  const [filtro, setFiltro] = useState<Filtro>(nomePortale === "Subito" ? "da-inviare" : "tutti");
   const [tagScelti, setTagScelti] = useState<number[]>([]);
   // null = ordine predefinito (prima gli sku con modifiche in attesa, poi per SKU)
   const [ordinamento, setOrdinamento] = useState<{ chiave: string; dir: "asc" | "desc" } | null>(null);
@@ -145,18 +150,31 @@ export function TabellaPortale({
   const soloSegna = !conFile;
   const [scaricati, setScaricati] = useState<FileGenerato[]>([]);
 
+  const eSubito = nomePortale === "Subito";
+  const incerti = useMemo(() => new Set(skuDaCollegare), [skuDaCollegare]);
+  const daVerificare = (r: RigaPortale) => r.stato === "nuovo" && incerti.has(r.skuId);
+
   const riassunto = useMemo(() => riassuntoModifiche(righe), [righe]);
+  const nCollegare = righe.filter(daVerificare).length;
 
   const filtrate = useMemo(() => {
     const q = cerca.trim().toLowerCase();
+    // Elenco di sku incollato (come nei picker): tiene solo quei codici.
+    const elenco = leggiElencoSku(cerca);
+    const codici = elenco ? new Set(elenco) : null;
     return righe
       .filter((r) => {
-        if (q && !`${r.skuCode} ${r.artista} ${r.opera}`.toLowerCase().includes(q)) return false;
+        if (codici) {
+          if (!codici.has(r.skuCode.toUpperCase())) return false;
+        } else if (q && !`${r.skuCode} ${r.artista} ${r.opera}`.toLowerCase().includes(q)) return false;
         if (tagScelti.length > 0) {
           const suoi = tagPerSku[r.skuId] ?? [];
           if (!tagScelti.every((t) => suoi.includes(t))) return false;
         }
         if (filtro === "da-inviare") return r.stato !== "online";
+        if (filtro === "collegare") return daVerificare(r);
+        if (filtro === "togliere") return r.stato === "esaurito" || r.stato === "archiviare";
+        if (filtro === "nuovo" && daVerificare(r)) return false;
         if (filtro === "personalizzati") return r.pezziOverride !== null || r.condizioneOverride !== null || r.descrizioneOverride !== null;
         if (filtro === "nuovo" || filtro === "modificato" || filtro === "esaurito" || filtro === "archiviare") return r.stato === filtro;
         return true;
@@ -169,7 +187,9 @@ export function TabellaPortale({
         if (ordinamento.chiave === "opera") return segno * (`${a.artista} ${a.opera}`.localeCompare(`${b.artista} ${b.opera}`, "it") || a.skuCode.localeCompare(b.skuCode));
         return segno * a.skuCode.localeCompare(b.skuCode);
       });
-  }, [righe, cerca, filtro, tagScelti, tagPerSku, ordinamento]);
+    // daVerificare dipende solo da "incerti".
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [righe, cerca, filtro, tagScelti, tagPerSku, ordinamento, incerti]);
 
   const mostrate = mostraTutte ? filtrate : filtrate.slice(0, LIMITE_RIGHE);
   const { selezionati, setSelezionati, gestisciSeleziona, segnalaShift, selezionaTutti } =
@@ -178,8 +198,13 @@ export function TabellaPortale({
   const tutti = mostrate.length > 0 && scelti.length === mostrate.length;
   const sceltiDaInviare = scelti.filter((r) => r.stato !== "online").length;
   const nFile = scelti.length > 0 ? sceltiDaInviare : riassunto.totale;
+  // Su Subito "Segna come fatto" vale solo per le righe scelte: centinaia di
+  // annunci non si registrano tutti insieme per sbaglio.
+  const nFatti = eSubito ? scelti.filter((r) => r.stato !== "online" && !daVerificare(r)).length : nFile;
 
   const chips: ChipFiltro[] = [];
+  const nElencoSku = contaElencoSku(cerca);
+  if (nElencoSku > 0) chips.push({ id: "elenco-sku", etichetta: "Elenco sku", valore: `${nElencoSku} codici`, rimuovi: () => setCerca("") });
   for (const t of tagDisponibili.filter((x) => tagScelti.includes(x.id))) {
     chips.push({ id: `tag-${t.id}`, etichetta: "Tag", valore: t.nome, rimuovi: () => setTagScelti(tagScelti.filter((x) => x !== t.id)) });
   }
@@ -225,6 +250,34 @@ export function TabellaPortale({
     });
   }
 
+  function generaPacchettoSubito() {
+    start(async () => {
+      const r = await generaPacchettoAction(canaleId, scelti.filter((x) => !daVerificare(x)).map((x) => x.skuId));
+      const p = r.pacchetto;
+      if (!r.ok || !p) {
+        setEsito({ ok: false, testo: r.errore ?? "Errore." });
+        return;
+      }
+      if (p.zipBase64) {
+        const bytes = Uint8Array.from(atob(p.zipBase64), (c) => c.charCodeAt(0));
+        const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `pacchetto_subito_${new Date().toISOString().slice(0, 10)}.zip`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+      const { togli, modifica, pubblica } = p.quanti;
+      setEsito({
+        ok: !!p.zipBase64,
+        testo: p.zipBase64
+          ? `Pacchetto scaricato: ${togli} da togliere, ${modifica} da correggere, ${pubblica} da pubblicare.${p.rimasti > 0 ? ` Restano ${p.rimasti} righe per il prossimo.` : ""}`
+          : "Nessuna riga è pronta per il pacchetto.",
+        dettaglio: p.scartati,
+      });
+    });
+  }
+
   function salvaCella(skuId: number, campo: "quantita" | "condizione" | "descrizione", valore: string | null) {
     start(async () => {
       const r = await salvaCellaPortaleAction(skuId, canaleId, campo, valore);
@@ -241,7 +294,9 @@ export function TabellaPortale({
             {riassunto.totale === 0 ? "Nessuna modifica in attesa" : `${riassunto.totale} ${pl(riassunto.totale, "modifica", "modifiche")} in attesa`}
           </div>
           <div className="text-xs text-muted-foreground">
-            {riassunto.nuovi} nuovi · {riassunto.modificati} da modificare · {riassunto.esauriti} esauriti · {riassunto.archiviati} da archiviare
+            {eSubito
+              ? `${riassunto.nuovi - nCollegare} da pubblicare · ${riassunto.modificati} da correggere · ${riassunto.esauriti + riassunto.archiviati} da togliere · ${nCollegare} da collegare`
+              : `${riassunto.nuovi} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti · ${riassunto.archiviati} da archiviare`}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -254,13 +309,27 @@ export function TabellaPortale({
             <Button type="button" disabled={pending || nFile === 0} onClick={scaricaFile}>
               {pending ? "…" : `Scarica file ${nomePortale} (${nFile})`}
             </Button>
+          ) : eSubito ? (
+            <>
+              <Button type="button" disabled={pending || riassunto.totale - nCollegare === 0} onClick={generaPacchettoSubito}>
+                {pending ? "…" : "Genera pacchetto Subito"}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending || nFatti === 0}
+                onClick={() => esegui(() => segnaFattoAction(canaleId, scelti.filter((x) => !daVerificare(x)).map((x) => x.skuId)), () => setSelezionati(new Set()))}
+              >
+                Segna come fatto ({nFatti})
+              </Button>
+            </>
           ) : (
             <Button
               type="button"
-              disabled={pending || nFile === 0}
-              onClick={() => esegui(() => segnaFattoAction(canaleId, scelti.map((x) => x.skuId)), () => setSelezionati(new Set()))}
+              disabled={pending || nFatti === 0}
+              onClick={() => esegui(() => segnaFattoAction(canaleId, scelti.filter((x) => !daVerificare(x)).map((x) => x.skuId)), () => setSelezionati(new Set()))}
             >
-              {pending ? "…" : `Segna come fatto (${nFile})`}
+              {pending ? "…" : `Segna come fatto (${nFatti})`}
             </Button>
           )}
           {conFile && (
@@ -322,7 +391,9 @@ export function TabellaPortale({
       )}
       {soloSegna && (
         <p className="mb-3 text-xs text-muted-foreground">
-          Il file per {nomePortale} non è ancora pronto: fai le modifiche sul portale e poi premi &quot;Segna come fatto&quot;.
+          {eSubito
+            ? "Il pacchetto contiene le righe scelte, o le prime da fare: al massimo 10 alla volta."
+            : `Il file per ${nomePortale} non è ancora pronto: fai le modifiche sul portale e poi premi "Segna come fatto".`}
         </p>
       )}
 
@@ -344,7 +415,7 @@ export function TabellaPortale({
             className=""
             ricerca={cerca}
             onRicerca={setCerca}
-            segnaposto="Cerca sku, artista, opera…"
+            segnaposto="Cerca o incolla un elenco di sku…"
             chips={chips}
             onAzzera={() => setTagScelti([])}
           >
@@ -353,15 +424,23 @@ export function TabellaPortale({
             </CampoFiltro>
           </BarraFiltri>
           <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtro per stato">
-            {(
-              [
+            {((eSubito
+              ? [
+                ["da-inviare", "Da fare", riassunto.totale, ""],
+                ["togliere", "Togliere", riassunto.esauriti + riassunto.archiviati, "bg-red-500/40"],
+                ["modificato", "Correggere", riassunto.modificati, "bg-amber-400/50"],
+                ["nuovo", "Pubblicare", riassunto.nuovi - nCollegare, "bg-emerald-500/40"],
+                ["collegare", "Da collegare", nCollegare, ""],
+                ["tutti", "Tutti", righe.length, ""],
+              ]
+              : [
                 ["tutti", "Tutti", righe.length, ""],
                 ["da-inviare", "Da mandare", riassunto.totale, ""],
                 ["nuovo", "Nuovi", riassunto.nuovi, "bg-emerald-500/40"],
                 ["modificato", "Da modificare", riassunto.modificati, "bg-amber-400/50"],
                 ["esaurito", "Esauriti", riassunto.esauriti, "bg-orange-400/50"],
                 ["archiviare", "Da archiviare", riassunto.archiviati, "bg-red-500/40"],
-              ] as [Filtro, string, number, string][]
+              ]) as [Filtro, string, number, string][]
             ).map(([k, nome, n, colore]) => (
               <button
                 key={k}
@@ -448,7 +527,7 @@ export function TabellaPortale({
           <ul>
             {mostrate.map((r) => {
               const cambiato = prezziDiversi(r.prezzoOnline, r.prezzoOggi);
-              const etichettaStato = r.stato === "nuovo" && nomePortale === "Shopify" && r.idPortale ? "Da riattivare" : r.stato === "modificato" ? r.motivi.map((m) => ETICHETTA_MOTIVO_MODIFICA[m]).join(", ") : r.esauritoOnline ? "Esaurito (online)" : ETICHETTA_STATO[r.stato];
+              const etichettaStato = daVerificare(r) ? "Da collegare" : eSubito && r.stato === "nuovo" ? "Da pubblicare" : eSubito && (r.stato === "esaurito" || r.stato === "archiviare") ? "Da togliere" : r.stato === "nuovo" && nomePortale === "Shopify" && r.idPortale ? "Da riattivare" : r.stato === "modificato" ? r.motivi.map((m) => ETICHETTA_MOTIVO_MODIFICA[m]).join(", ") : r.esauritoOnline ? "Esaurito (online)" : ETICHETTA_STATO[r.stato];
               return (
                 <li key={r.skuId} className={`grid grid-cols-[1.25rem_6rem_minmax(6rem,1fr)_7.5rem_6.5rem_8rem_6rem_8.5rem] items-center gap-3 border-t px-4 py-2 text-sm ${SFONDO[r.stato]}`}>
                   <span onClickCapture={segnalaShift}>

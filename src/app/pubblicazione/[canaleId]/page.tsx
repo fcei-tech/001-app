@@ -23,6 +23,8 @@ import { getEsaurimenti } from "@/db/esaurimenti-queries";
 import { getVendutiDaChiudere } from "@/db/esiti-queries";
 import { VendutiDaChiudere } from "@/components/pubblicazione/venduti-da-chiudere";
 import { MenuEsitiCatawiki } from "@/components/pubblicazione/menu-esiti-catawiki";
+import { AllineaSubito } from "@/components/pubblicazione/allinea-subito";
+import { getDaCollegare, getElencoSubito } from "@/db/subito-queries";
 
 function formatData(d: Date) {
   return new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }).format(d);
@@ -52,6 +54,13 @@ export default async function CanalePubblicazionePage({
   const storico = canale.tipo === "statico" ? await getStoricoCanale(canale.id) : [];
   const tagDisponibili = canale.tipo === "statico" ? await getTagBrevi() : [];
   const tagPerSku = canale.tipo === "statico" ? await getTagIdsPerSku() : {};
+
+  const eSubito = canale.nome === "Subito";
+  const elencoSubito = eSubito ? await getElencoSubito() : null;
+  const daCollegare = eSubito ? await getDaCollegare() : [];
+  // Sku che potrebbero corrispondere a un annuncio non ancora collegato: non
+  // vanno proposti come "da pubblicare" (si creerebbe un doppione).
+  const skuDaCollegare = daCollegare.flatMap((a) => a.candidati.map((c) => c.id));
 
   const colore = colorePrincipale(canale);
   const fasce = fasceDelCanale(canale);
@@ -155,6 +164,17 @@ export default async function CanalePubblicazionePage({
           />
         )}
 
+        {eSubito && (
+          <AllineaSubito
+            canaleId={canale.id}
+            elenco={
+              elencoSubito
+                ? { lettoIlTesto: formatData(new Date(elencoSubito.lettoIl)), categorie: elencoSubito.annunci.map((a) => a.categoria) }
+                : null
+            }
+            daCollegare={daCollegare}
+          />
+        )}
         {canale.tipo === "statico" && (
           <TabellaPortale
             canaleId={canale.id}
@@ -162,6 +182,7 @@ export default async function CanalePubblicazionePage({
             righe={tabella}
             tagDisponibili={tagDisponibili}
             tagPerSku={tagPerSku}
+            skuDaCollegare={skuDaCollegare}
             file={fileUltimo ? { nomi: fileUltimo.nomeFile.split("|"), creatoAtTesto: formatData(fileUltimo.creatoAt), righe: fileUltimo.righe } : null}
           />
         )}
