@@ -101,7 +101,12 @@ const PAROLE_MINUSCOLE = new Set(
 );
 
 export function iniziali(testo: string): string {
-  if (testo !== testo.toUpperCase() || testo === testo.toLowerCase()) return testo;
+  if (testo !== testo.toUpperCase() || testo === testo.toLowerCase()) {
+    // Testo misto (2026-12-29): anche una sola parola urlata (4+ lettere) puo' far respingere il lotto.
+    return testo.replace(/\p{L}{4,}/gu, (p) =>
+      p === p.toUpperCase() && p !== p.toLowerCase() && !/^(VIII|XIII|XVII|XVIII|XXII|XXIII)$/.test(p) ? p[0] + p.slice(1).toLowerCase() : p
+    );
+  }
   let prima = true;
   return testo.toLowerCase().replace(/\p{L}+/gu, (parola: string, posizione: number, intero: string) => {
     const eraPrima = prima;

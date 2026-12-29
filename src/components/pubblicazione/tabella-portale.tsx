@@ -29,6 +29,7 @@ import {
 } from "@/app/pubblicazione/esposizione-actions";
 import { useSelezioneMultipla } from "@/lib/selezione-multipla";
 import { generaPacchettoAction, scollegaSkuAction } from "@/app/pubblicazione/subito-actions";
+import { descriviLavoro, salvaInAttesa, scaricaZip } from "@/lib/subito-passo";
 import { SelettoreColonneLotti, useColonneVisibili } from "@/components/pubblicazione/selettore-colonne-lotti";
 import { apriLink } from "@/lib/apri-link";
 import {
@@ -230,6 +231,21 @@ export function TabellaPortale({
   // annunci non si registrano tutti insieme per sbaglio.
   const nFatti = eSubito ? scelti.filter((r) => r.stato !== "online" && !daVerificare(r)).length : nFile;
 
+  // File per Claude (Subito): solo le righe spuntate per cui c'e' qualcosa da fare.
+  const nelPacchetto = scelti.filter((r) => r.stato !== "online" && !daVerificare(r) && manca(r) === null);
+  const lavoro = {
+    togli: nelPacchetto.filter((r) => r.stato === "esaurito" || r.stato === "archiviare").length,
+    modifica: nelPacchetto.filter((r) => r.stato === "modificato").length,
+    pubblica: nelPacchetto.filter((r) => r.stato === "nuovo").length,
+  };
+  const spiegaVista: Partial<Record<Filtro, string>> = {
+    togliere: "Non sono più disponibili ma risultano ancora su Subito.",
+    modificato: "Su Subito c'è un prezzo o un testo vecchio.",
+    nuovo: "Disponibili ma non ancora su Subito.",
+    completare: "Manca la foto o il prezzo: completali in Magazzino.",
+    collegare: "Forse sono già online: collegali qui sopra.",
+  };
+
   const chips: ChipFiltro[] = [];
   const nElencoSku = contaElencoSku(cerca);
   if (nElencoSku > 0) chips.push({ id: "elenco-sku", etichetta: "Elenco sku", valore: `${nElencoSku} codici`, rimuovi: () => setCerca("") });
@@ -280,29 +296,22 @@ export function TabellaPortale({
 
   function generaPacchettoSubito() {
     start(async () => {
-      const r = await generaPacchettoAction(canaleId, scelti.filter((x) => !daVerificare(x)).map((x) => x.skuId));
+      const r = await generaPacchettoAction(canaleId, nelPacchetto.map((x) => x.skuId));
       const p = r.pacchetto;
       if (!r.ok || !p) {
         setEsito({ ok: false, testo: r.errore ?? "Errore." });
         return;
       }
-      if (p.zipBase64) {
-        const bytes = Uint8Array.from(atob(p.zipBase64), (c) => c.charCodeAt(0));
-        const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `pacchetto_subito_${new Date().toISOString().slice(0, 10)}.zip`;
-        a.click();
-        URL.revokeObjectURL(url);
+      if (!p.zipBase64) {
+        setEsito({ ok: false, testo: "Nessuna riga è pronta: vedi i motivi.", dettaglio: p.scartati });
+        return;
       }
-      const { togli, modifica, pubblica } = p.quanti;
-      setEsito({
-        ok: !!p.zipBase64,
-        testo: p.zipBase64
-          ? `Pacchetto scaricato: ${togli} da togliere, ${modifica} da correggere, ${pubblica} da pubblicare.${p.rimasti > 0 ? ` Restano ${p.rimasti} righe per il prossimo.` : ""}`
-          : "Nessuna riga è pronta per il pacchetto.",
-        dettaglio: p.scartati,
-      });
+      const nome = `pacchetto_subito_${new Date().toISOString().slice(0, 10)}.zip`;
+      scaricaZip(nome, p.zipBase64);
+      salvaInAttesa(canaleId, { nome, ids: nelPacchetto.map((x) => x.skuId), ...p.quanti });
+      setEsito(p.scartati.length > 0 ? { ok: false, testo: "Alcune righe sono rimaste fuori dal file:", dettaglio: p.scartati } : null);
+      setSelezionati(new Set());
+      window.scrollTo({ top: 0, behavior: "smooth" });
     });
   }
 
@@ -316,15 +325,14 @@ export function TabellaPortale({
 
   return (
     <section className="mb-6" aria-label={`Tabella ${nomePortale}`}>
+      {!eSubito && (
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/50 bg-amber-400/10 px-4 py-3">
         <div>
           <div className="text-base font-semibold">
             {totale === 0 ? "Nessuna modifica in attesa" : `${totale} ${pl(totale, "modifica", "modifiche")} in attesa`}
           </div>
           <div className="text-xs text-muted-foreground">
-            {eSubito
-              ? `${nPubblicare} da pubblicare · ${riassunto.modificati} da correggere · ${riassunto.esauriti + riassunto.archiviati} da togliere · ${nCollegare} da collegare${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`
-              : `${nPubblicare} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti · ${riassunto.archiviati} da archiviare${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`}
+            {`${nPubblicare} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti · ${riassunto.archiviati} da archiviare${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -337,20 +345,6 @@ export function TabellaPortale({
             <Button type="button" disabled={pending || nFile === 0} onClick={scaricaFile}>
               {pending ? "…" : `Scarica file ${nomePortale} (${nFile})`}
             </Button>
-          ) : eSubito ? (
-            <>
-              <Button type="button" disabled={pending || riassunto.totale - nCollegare === 0} onClick={generaPacchettoSubito}>
-                {pending ? "…" : "Genera pacchetto Subito"}
-              </Button>
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={pending || nFatti === 0}
-                onClick={() => esegui(() => segnaFattoAction(canaleId, scelti.filter((x) => !daVerificare(x)).map((x) => x.skuId)), () => setSelezionati(new Set()))}
-              >
-                Segna come fatto ({nFatti})
-              </Button>
-            </>
           ) : (
             <Button
               type="button"
@@ -387,6 +381,7 @@ export function TabellaPortale({
           )}
         </div>
       </div>
+      )}
       {conFile && (scaricati.length > 0 || file) && (
         <div className="mb-3 rounded-md border px-3 py-2 text-xs">
           <div className="mb-1 flex items-center justify-between gap-3">
@@ -417,11 +412,9 @@ export function TabellaPortale({
           <p className="mt-1 text-muted-foreground">Carica nell&apos;ordine del numero davanti al nome. Se non carichi tutti i file, non premere &quot;Ho caricato il file&quot;.</p>
         </div>
       )}
-      {soloSegna && (
+      {soloSegna && !eSubito && (
         <p className="mb-3 text-xs text-muted-foreground">
-          {eSubito
-            ? "Il pacchetto contiene le righe scelte, o le prime da fare: al massimo 10 alla volta."
-            : `Il file per ${nomePortale} non è ancora pronto: fai le modifiche sul portale e poi premi "Segna come fatto".`}
+          Il file per {nomePortale} non è ancora pronto: fai le modifiche sul portale e poi premi &quot;Segna come fatto&quot;.
         </p>
       )}
 
@@ -455,9 +448,9 @@ export function TabellaPortale({
             {((eSubito
               ? [
                 ["da-inviare", "Da fare", totale, ""],
-                ["togliere", "Togliere", riassunto.esauriti + riassunto.archiviati, "bg-red-500/40"],
-                ["modificato", "Correggere", riassunto.modificati, "bg-amber-400/50"],
-                ["nuovo", "Pubblicare", nPubblicare, "bg-emerald-500/40"],
+                ["togliere", "Da togliere", riassunto.esauriti + riassunto.archiviati, "bg-red-500/40"],
+                ["modificato", "Da correggere", riassunto.modificati, "bg-amber-400/50"],
+                ["nuovo", "Da pubblicare", nPubblicare, "bg-emerald-500/40"],
                 ["collegare", "Da collegare", nCollegare, ""],
                 ["completare", "Da completare", nCompletare, "bg-orange-400/50"],
                 ["tutti", "Tutti", righe.length, ""],
@@ -502,6 +495,8 @@ export function TabellaPortale({
             </button>
           </div>
         </div>
+
+        {eSubito && spiegaVista[filtro] && <p className="border-t px-4 py-2 text-sm text-muted-foreground">{spiegaVista[filtro]}</p>}
 
         {scelti.length > 0 && (
           <BarraSelezione n={scelti.length} totale={mostrate.length} onDeseleziona={() => setSelezionati(new Set())} className="rounded-none border-y">
@@ -651,6 +646,30 @@ export function TabellaPortale({
           </ul>
         )}
 
+        {eSubito && (
+          <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 rounded-b-xl border-t bg-background px-4 py-3">
+            <span className="text-sm text-muted-foreground">
+              {scelti.length === 0 ? "Nessun annuncio selezionato" : `${scelti.length} ${pl(scelti.length, "selezionato", "selezionati")}${nelPacchetto.length > 0 ? ` · ${descriviLavoro(lavoro)}` : ""}`}
+            </span>
+            <span className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={pending || nFatti === 0}
+                onClick={() => esegui(() => segnaFattoAction(canaleId, scelti.filter((x) => !daVerificare(x)).map((x) => x.skuId)), () => setSelezionati(new Set()))}
+              >
+                L&apos;ho già fatto a mano
+              </Button>
+              <Button type="button" disabled={pending || nelPacchetto.length === 0} onClick={generaPacchettoSubito}>
+                {pending
+                  ? "Preparo…"
+                  : nelPacchetto.length === 0
+                    ? "Prepara il file per Claude"
+                    : `Prepara ${lavoro.togli === nelPacchetto.length || lavoro.modifica === nelPacchetto.length || lavoro.pubblica === nelPacchetto.length ? descriviLavoro(lavoro) : `${nelPacchetto.length} operazioni`}`}
+              </Button>
+            </span>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -3,12 +3,16 @@
 import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
+import { ChevronDown } from "lucide-react";
+import { descriviLavoro, salvaInAttesa, scaricaZip, useInAttesa } from "@/lib/subito-passo";
 import { SkuAnteprima } from "@/components/sku-anteprima";
 import {
   anteprimaElencoAction,
   applicaElencoAction,
   applicaEsitiAction,
   collegaAnnuncioAction,
+  generaPacchettoAction,
   riepilogoEsitiAction,
 } from "@/app/pubblicazione/subito-actions";
 import { leggiElencoSubito, type AnnuncioLetto } from "@/lib/subito-allinea";
@@ -45,6 +49,18 @@ export function AllineaSubito({
   const inputEsiti = useRef<HTMLInputElement>(null);
   const [esiti, setEsiti] = useState<{ righe: Esito[]; riepilogo: RiepilogoEsiti } | null>(null);
 
+  const attesa = useInAttesa(canaleId);
+  const passo = esiti ? 3 : attesa ? 2 : 1;
+
+  function scaricaDiNuovo() {
+    if (!attesa) return;
+    start(async () => {
+      const r = await generaPacchettoAction(canaleId, attesa.ids);
+      if (r.ok && r.pacchetto?.zipBase64) scaricaZip(attesa.nome, r.pacchetto.zipBase64);
+      else setMessaggio({ ok: false, testo: r.errore ?? "Non c'è più niente da mettere nel file: premi Annulla." });
+    });
+  }
+
   async function scegliEsiti(f: File | undefined) {
     setMessaggio(null);
     setEsiti(null);
@@ -66,8 +82,11 @@ export function AllineaSubito({
     if (!esiti) return;
     start(async () => {
       const r = await applicaEsitiAction(canaleId, esiti.righe);
-      setMessaggio({ ok: r.ok, testo: r.ok ? "Esiti registrati." : (r.errore ?? "Errore.") });
-      if (r.ok) setEsiti(null);
+      setMessaggio({ ok: r.ok, testo: r.ok ? "Registrato. BATCH è aggiornato." : (r.errore ?? "Errore.") });
+      if (r.ok) {
+        setEsiti(null);
+        salvaInAttesa(canaleId, null);
+      }
       router.refresh();
     });
   }
@@ -120,30 +139,74 @@ export function AllineaSubito({
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
           {elenco ? (
             <>
+              <span className="font-semibold">{elenco.categorie.length} annunci online</span>
               {SOGLIE.map((s) => (
                 <span key={s.nome} className="text-muted-foreground">
-                  {s.nome}{" "}
-                  <span className="font-semibold text-foreground">
-                    {elenco.categorie.filter((c) => s.prova.test(c)).length} / {s.soglia}
-                  </span>
+                  {s.nome} {elenco.categorie.filter((c) => s.prova.test(c)).length} / {s.soglia}
                 </span>
               ))}
-              <span className="text-xs text-muted-foreground">Elenco letto il {elenco.lettoIlTesto}</span>
+              <span className="text-xs text-muted-foreground">Elenco del {elenco.lettoIlTesto}</span>
             </>
           ) : (
-            <span className="text-muted-foreground">Carica l&apos;elenco degli annunci online per vedere cosa c&apos;è da fare.</span>
+            <span className="text-muted-foreground">Per iniziare: Altro → Carica elenco annunci.</span>
           )}
         </div>
-        <div className="flex flex-wrap gap-2">
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => input.current?.click()}>
-            Carica elenco Subito
-          </Button>
-          <Button type="button" variant="secondary" disabled={pending} onClick={() => inputEsiti.current?.click()}>
-            Carica esiti
-          </Button>
-        </div>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button type="button" variant="ghost" disabled={pending}>
+              Altro <ChevronDown className="size-3.5" />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-80">
+            <DropdownMenuItem className="flex-col items-start gap-0.5" onSelect={() => input.current?.click()}>
+              <span className="font-medium">Carica elenco annunci</span>
+              <span className="text-xs text-muted-foreground">Il file elenco_subito.csv che ti prepara Claude. Serve all&apos;inizio o se cambi qualcosa a mano su Subito.</span>
+            </DropdownMenuItem>
+            <DropdownMenuItem className="flex-col items-start gap-0.5" onSelect={() => inputEsiti.current?.click()}>
+              <span className="font-medium">Carica il risultato di Claude</span>
+              <span className="text-xs text-muted-foreground">Il file esiti_subito.csv che ti manda Claude nella chat.</span>
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
         <input ref={inputEsiti} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => scegliEsiti(e.target.files?.[0])} />
         <input ref={input} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => scegliFile(e.target.files?.[0])} />
+      </div>
+
+      <div className="border-t px-4 py-3">
+        <ol className="flex flex-wrap gap-2 text-sm" aria-label="A che punto sei">
+          {["Scegli", "Claude lavora", "Registra"].map((nome, n) => (
+            <li
+              key={nome}
+              aria-current={passo === n + 1 ? "step" : undefined}
+              className={`rounded-md px-3 py-1 ${passo === n + 1 ? "bg-primary font-medium text-primary-foreground" : "text-muted-foreground"}`}
+            >
+              {n + 1 < passo ? "✓" : n + 1} {nome}
+            </li>
+          ))}
+        </ol>
+        {passo === 1 && <p className="mt-2 text-sm text-muted-foreground">Spunta gli annunci qui sotto e premi il pulsante in fondo.</p>}
+        {passo === 2 && attesa && (
+          <div className="mt-3 text-sm">
+            <p className="font-semibold">Ora passa il file a Claude</p>
+            <p className="mt-2 rounded-md bg-muted px-3 py-2">
+              <span className="font-mono">{attesa.nome}</span> · in Download · {descriviLavoro(attesa)}
+            </p>
+            <p className="mt-2 text-muted-foreground">
+              Trascinalo nella chat con Claude e scrivi &quot;vai&quot;. Quando ti manda esiti_subito.csv, caricalo qui.
+            </p>
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <Button type="button" disabled={pending} onClick={() => inputEsiti.current?.click()}>
+                Carica il risultato di Claude
+              </Button>
+              <Button type="button" variant="secondary" disabled={pending} onClick={scaricaDiNuovo}>
+                Scarica di nuovo
+              </Button>
+              <Button type="button" variant="ghost" disabled={pending} onClick={() => salvaInAttesa(canaleId, null)}>
+                Annulla
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
       {anteprima && (
@@ -174,6 +237,7 @@ export function AllineaSubito({
 
       {esiti && (
         <div className="border-t px-4 py-3 text-sm">
+          <p className="font-semibold">Controlla e conferma</p>
           <p>
             Pubblicati: <b>{esiti.riepilogo.pubblica}</b> · corretti: <b>{esiti.riepilogo.modifica}</b> · tolti: <b>{esiti.riepilogo.togli}</b>
           </p>
@@ -184,7 +248,7 @@ export function AllineaSubito({
           ))}
           <div className="mt-2 flex gap-2">
             <Button type="button" disabled={pending} onClick={confermaEsiti}>
-              {pending ? "…" : "Registra"}
+              {pending ? "…" : "Conferma"}
             </Button>
             <Button type="button" variant="ghost" disabled={pending} onClick={() => setEsiti(null)}>
               Annulla

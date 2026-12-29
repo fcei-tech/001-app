@@ -6,7 +6,6 @@ import { getFotoPerSkuIds } from "./queries";
 import { CHIAVE_ELENCO, getDaCollegare, getElencoSubito } from "./subito-queries";
 import { creaZip } from "@/lib/zip-scrivi";
 import {
-  BLOCCO_MASSIMO,
   csvAnnunci,
   descrizioneSubito,
   FOTO_MASSIME,
@@ -30,9 +29,10 @@ async function scaricaFoto(url: string): Promise<Uint8Array | null> {
   }
 }
 
-export type Pacchetto = { zipBase64: string; quanti: { togli: number; modifica: number; pubblica: number }; rimasti: number; scartati: string[] };
+export type Pacchetto = { zipBase64: string; quanti: { togli: number; modifica: number; pubblica: number }; scartati: string[] };
 
-// skuIds vuoto = le prime righe da fare (prima togliere, poi correggere, poi pubblicare).
+// Tutte le righe richieste, senza limite (2026-12-29). Ordine: togliere, correggere, pubblicare.
+// skuIds vuoto = tutte le righe da fare.
 export async function generaPacchetto(canaleId: number, skuIds: number[]): Promise<Pacchetto | null> {
   const [tabella, daCollegare] = await Promise.all([getTabellaCanale(canaleId), getDaCollegare()]);
   const incerti = new Set(daCollegare.flatMap((a) => a.candidati.map((c) => c.id)));
@@ -54,10 +54,7 @@ export async function generaPacchetto(canaleId: number, skuIds: number[]): Promi
   const righe: RigaPacchetto[] = [];
   const file: { nome: string; dati: Uint8Array }[] = [];
   const scartati: string[] = [];
-  let usate = 0;
   for (const { r, azione } of candidate) {
-    if (righe.length >= BLOCCO_MASSIMO) break;
-    usate++;
     // Senza righe scelte, chi non ha foto o prezzo ("da completare") si salta in silenzio.
     if (scelti.size === 0 && azione === "pubblica" && (r.mancaPrezzo || !foto.get(r.skuId)?.length)) continue;
     const s = perId.get(r.skuId)!;
@@ -112,7 +109,6 @@ export async function generaPacchetto(canaleId: number, skuIds: number[]): Promi
   return {
     zipBase64: zip ? zip.toString("base64") : "",
     quanti: { togli: conta("togli"), modifica: conta("modifica"), pubblica: conta("pubblica") },
-    rimasti: candidate.length - usate,
     scartati,
   };
 }

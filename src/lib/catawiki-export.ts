@@ -188,7 +188,7 @@ export function generaRigaCatawiki(
   colonne[2] = CATAWIKI_AUCTION_TYPE; // C: Auction Type
   colonne[3] = CATAWIKI_OBJECT_TYPE; // D: Object type
   colonne[4] = CATAWIKI_LANGUAGE; // E: Language
-  colonne[5] = riga.descrizioneOverride ?? buildDescription(sku); // F: Description (testo del lotto se modificato)
+  colonne[5] = riga.descrizioneOverride ? iniziali(riga.descrizioneOverride) : buildDescription(sku); // F: Description (testo del lotto se modificato)
   colonne[6] = calcolaEra(sku.anno); // G: D:Era
   colonne[7] = iniziali(sku.opera); // H: D:Poster title (mai tutto maiuscolo, vedi iniziali)
   colonne[9] = condizioneTesto; // J: D:Condition

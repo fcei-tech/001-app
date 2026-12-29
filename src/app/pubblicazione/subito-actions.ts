@@ -9,12 +9,18 @@ import type { Esito as EsitoSubito } from "@/lib/subito-pacchetto";
 // Esito restituito, mai eccezioni (in produzione Next maschera il testo).
 type Esito = { ok: boolean; errore?: string; riepilogo?: AnteprimaElenco };
 
+function spiega(cosa: string, e: unknown): string {
+  console.error(e);
+  const x = e as { code?: string; cause?: { code?: string } };
+  const codice = x?.cause?.code ?? x?.code;
+  return `${cosa}. Controlla la connessione internet, aspetta un minuto e riprova.${codice ? ` (codice ${codice})` : ""}`;
+}
+
 async function prova(fn: () => Promise<Esito>): Promise<Esito> {
   try {
     return await fn();
   } catch (e) {
-    console.error(e);
-    return { ok: false, errore: "Operazione non riuscita. Riprova." };
+    return { ok: false, errore: spiega("Operazione non riuscita", e) };
   }
 }
 
@@ -57,8 +63,7 @@ export async function generaPacchettoAction(canaleId: number, skuIds: number[]):
     const pacchetto = await generaPacchetto(canaleId, skuIds);
     return pacchetto ? { ok: true, pacchetto } : { ok: false, errore: "Non c'è niente da fare tra le righe scelte." };
   } catch (e) {
-    console.error(e);
-    return { ok: false, errore: "Pacchetto non generato. Riprova." };
+    return { ok: false, errore: spiega("File per Claude non creato", e) };
   }
 }
 
@@ -66,8 +71,7 @@ export async function riepilogoEsitiAction(esiti: EsitoSubito[]): Promise<{ ok: 
   try {
     return { ok: true, riepilogo: await riepilogoEsiti(esiti) };
   } catch (e) {
-    console.error(e);
-    return { ok: false, errore: "Esiti non letti. Riprova." };
+    return { ok: false, errore: spiega("Risultato di Claude non letto", e) };
   }
 }
 
@@ -77,7 +81,6 @@ export async function applicaEsitiAction(canaleId: number, esiti: EsitoSubito[])
     aggiorna(canaleId);
     return { ok: true };
   } catch (e) {
-    console.error(e);
-    return { ok: false, errore: "Esiti non registrati. Riprova." };
+    return { ok: false, errore: spiega("Risultato non registrato", e) };
   }
 }

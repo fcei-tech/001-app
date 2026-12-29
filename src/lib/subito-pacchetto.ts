@@ -1,7 +1,6 @@
 // Pacchetto per Claude in Chrome (2026-12-28): annunci.csv + foto. Funzioni pure.
 import { leggiCsv } from "@/lib/csv";
 
-export const BLOCCO_MASSIMO = 10;
 export const FOTO_MINIME = 5;
 export const FOTO_MASSIME = 6;
 
