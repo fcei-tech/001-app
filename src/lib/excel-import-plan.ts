@@ -28,7 +28,8 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { impostazioniApp, movimentiMagazzino, proprietari, sku } from "@/db/schema";
 import { CHIAVE_CODICI_PRENOTATI, formattaCodice, normalizzaBlocchi, primoNumeroLibero } from "./codici-sku";
-import type { ProprietaImport, RigaGrezza } from "./excel-import";
+import type { ProprietaImport, RigaGrezza, RigaSenzaCodice } from "./excel-import";
+import { assegnaCodici, type AssegnazioneRiga } from "./excel-senza-codice";
 
 type SkuEsistente = {
   id: number;
@@ -111,6 +112,7 @@ export type ConflittoCodice = {
 export type DecisioniImport = {
   codici: Record<string, "sovrascrivi" | "rinomina" | "ignora">;
   campi: Record<string, "excel" | "batch">;
+  righe?: Record<string, string>; // righe senza SKU: "salta" | "nuovo" | codice
 };
 
 export type ScritturaValoriExcel = { skuId: number; valori: Record<string, string> };
@@ -127,6 +129,7 @@ export type AnteprimaImport = {
   valoriExcelDaSalvare: ScritturaValoriExcel[];
   skuNonToccatiCount: number;
   righeLetteCount: number;
+  senzaCodice: AssegnazioneRiga[];
 };
 
 function formatoDecimale(n: number | null, decimali: number): string | null {
@@ -300,8 +303,20 @@ function uguali(decimale: boolean, a: string | null, b: string | null): boolean 
   return decimale ? !decimaleDiverso(a, b) : !testoDiverso(a, b);
 }
 
-export async function calcolaAnteprima(righe: RigaGrezza[], decisioni?: DecisioniImport): Promise<AnteprimaImport> {
+export async function calcolaAnteprima(
+  righeConCodice: RigaGrezza[],
+  decisioni?: DecisioniImport,
+  righeSenzaCodice: RigaSenzaCodice[] = []
+): Promise<AnteprimaImport> {
   const { mappaSku, mappaQuantita } = await caricaContestoDb();
+  const prenotati = await db.query.impostazioniApp.findFirst({ where: eq(impostazioniApp.chiave, CHIAVE_CODICI_PRENOTATI) });
+  const { assegnazioni, righe } = assegnaCodici(
+    righeConCodice,
+    righeSenzaCodice,
+    [...mappaSku.values()],
+    normalizzaBlocchi(prenotati?.valore),
+    decisioni?.righe
+  );
   const conflittiCampi: ConflittoCampo[] = [];
   const conflittiCodice: ConflittoCodice[] = [];
   const rinominati: { vecchio: string }[] = [];
@@ -466,7 +481,8 @@ export async function calcolaAnteprima(righe: RigaGrezza[], decisioni?: Decision
     rinominati,
     valoriExcelDaSalvare,
     skuNonToccatiCount,
-    righeLetteCount: righe.length,
+    righeLetteCount: righeConCodice.length + righeSenzaCodice.length,
+    senzaCodice: assegnazioni,
   };
 }
 
@@ -479,7 +495,11 @@ export async function eseguiImport(anteprima: AnteprimaImport): Promise<{
   skuAggiornati: number;
   rinominati: { vecchio: string; nuovo: string }[];
 }> {
-  if (anteprima.conflittiCampi.length > 0 || anteprima.conflittiCodice.length > 0) {
+  if (
+    anteprima.conflittiCampi.length > 0 ||
+    anteprima.conflittiCodice.length > 0 ||
+    anteprima.senzaCodice.some((a) => a.stato === "da_decidere")
+  ) {
     throw new Error("Ci sono conflitti non ancora decisi: scegli per ciascuno cosa fare.");
   }
   const tipoPoster = await db.query.tipiOggetto.findFirst({

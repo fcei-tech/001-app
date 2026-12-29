@@ -31,6 +31,9 @@ export type RigaGrezza = {
   riservaCatawiki: number | null; // RISERVA_CATAWIKI_VALORE (l'importo, non lo switch SI/NO)
 };
 
+// Riga senza codice (2026-12-29): il codice lo assegna BATCH in excel-senza-codice.ts.
+export type RigaSenzaCodice = Omit<RigaGrezza, "skuCode">;
+
 export type ErroreRigaImport = {
   foglio: ProprietaImport;
   numeroRiga: number;
@@ -76,7 +79,8 @@ function testoONull(v: unknown): string | null {
 function leggiFoglio(
   wb: XLSX.WorkBook,
   foglio: ProprietaImport,
-  errori: ErroreRigaImport[]
+  errori: ErroreRigaImport[],
+  senzaCodice: RigaSenzaCodice[]
 ): RigaGrezza[] {
   const nomeFoglio = NOMI_FOGLIO[foglio];
   const sheet = trovaFoglio(wb, nomeFoglio);
@@ -97,6 +101,7 @@ function leggiFoglio(
   });
   if (righeGrezze.length === 0) return [];
 
+  const primaRiga = XLSX.utils.decode_range(sheet["!ref"] ?? "A1").s.r;
   const header = righeGrezze[0].map(normalizzaHeader);
   const indiceColonna = (nome: string): number => header.indexOf(nome);
 
@@ -128,16 +133,17 @@ function leggiFoglio(
   const skuVistiInQuestoFoglio = new Set<string>();
 
   for (let i = 1; i < righeGrezze.length; i++) {
-    const numeroRiga = i + 1; // 1-based reale nel foglio (riga 1 = header)
+    const numeroRiga = primaRiga + i + 1; // 1-based reale nel foglio
     const r = righeGrezze[i];
     if (!r || r.every((v) => v === null || v === "")) continue; // riga completamente vuota
 
     const skuRaw = testoONull(r[colSku]);
-    // Sku vuoto (es. righe ETIC... etichette vintage) o sentinella IGNORA:
-    // escluse sempre, vedi 02_sku_foto_2.yaml/sku.regole.
-    if (!skuRaw || skuRaw.toUpperCase() === "IGNORA") continue;
+    // Sentinella IGNORA ed etichette vintage senza codice (ETIC...): escluse sempre,
+    // vedi 02_sku_foto_2.yaml/sku.regole.
+    if (skuRaw?.toUpperCase() === "IGNORA") continue;
+    if (!skuRaw && /^ETIC\b/i.test(testoONull(r[colArtista]) ?? "")) continue;
 
-    if (skuVistiInQuestoFoglio.has(skuRaw)) {
+    if (skuRaw && skuVistiInQuestoFoglio.has(skuRaw)) {
       errori.push({
         foglio,
         numeroRiga,
@@ -146,11 +152,14 @@ function leggiFoglio(
       });
       continue;
     }
-    skuVistiInQuestoFoglio.add(skuRaw);
+    if (skuRaw) skuVistiInQuestoFoglio.add(skuRaw);
 
     const quantita = numeroONull(r[colQuantita]);
     const artista = testoONull(r[colArtista]);
     const opera = testoONull(r[colOpera]);
+
+    // Righe vuote di contenuto (solo formule) senza codice: non dicono nulla.
+    if (!skuRaw && !artista && !opera) continue;
 
     if (!artista || !opera) {
       errori.push({
@@ -162,10 +171,19 @@ function leggiFoglio(
       continue;
     }
 
-    risultato.push({
+    if (!skuRaw && !((quantita ?? 0) > 0)) {
+      errori.push({
+        foglio,
+        numeroRiga,
+        skuCode: null,
+        motivo: `${artista} - ${opera}: senza SKU e quantita' 0, non importata.`,
+      });
+      continue;
+    }
+
+    const riga: RigaSenzaCodice = {
       foglio,
       numeroRiga,
-      skuCode: skuRaw,
       artista,
       opera,
       larghezza: colL >= 0 ? numeroONull(r[colL]) : null,
@@ -178,7 +196,9 @@ function leggiFoglio(
       prezzoEbay: colPrezzoEbay >= 0 ? numeroONull(r[colPrezzoEbay]) : null,
       prezzoCatawiki: colPrezzoCatawiki >= 0 ? numeroONull(r[colPrezzoCatawiki]) : null,
       riservaCatawiki: colRiservaValore >= 0 ? numeroONull(r[colRiservaValore]) : null,
-    });
+    };
+    if (skuRaw) risultato.push({ ...riga, skuCode: skuRaw });
+    else senzaCodice.push(riga);
   }
 
   return risultato;
@@ -187,10 +207,12 @@ function leggiFoglio(
 export function estraiRigheGrezze(buffer: Buffer): {
   righe: RigaGrezza[];
   errori: ErroreRigaImport[];
+  senzaCodice: RigaSenzaCodice[];
 } {
   const wb = XLSX.read(buffer, { type: "buffer" });
   const errori: ErroreRigaImport[] = [];
-  const righeFp = leggiFoglio(wb, "FP", errori);
-  const righeCv = leggiFoglio(wb, "CV", errori);
-  return { righe: [...righeFp, ...righeCv], errori };
+  const senzaCodice: RigaSenzaCodice[] = [];
+  const righeFp = leggiFoglio(wb, "FP", errori, senzaCodice);
+  const righeCv = leggiFoglio(wb, "CV", errori, senzaCodice);
+  return { righe: [...righeFp, ...righeCv], errori, senzaCodice };
 }

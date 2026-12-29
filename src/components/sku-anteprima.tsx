@@ -8,39 +8,27 @@ import { primaFotoSkuAction } from "@/app/magazzino/anteprima-actions";
 // Anteprima della prima foto di uno sku al passaggio del mouse sul codice (2026-12-23).
 // Solo la foto, niente scritte. Mentre la foto arriva si vede un riquadro grigio che pulsa;
 // se lo sku non ha foto, o la foto non si riesce a caricare, si vede "Foto mancante".
-// Il caricamento parte subito all'ingresso del mouse (non dopo l'attesa) e il risultato resta
-// in memoria finche' l'app e' aperta.
-const memoria = new Map<number, Promise<string | null>>();
+// Il caricamento parte subito all'ingresso del mouse (non dopo l'attesa). La prima foto si
+// richiede a ogni passaggio (2026-12-29): se le foto cambiano l'anteprima e' subito aggiornata.
 const LARGHEZZA = 240;
 const ALTEZZA_MAX = 330;
 const ATTESA_MS = 250;
 
-function caricaFoto(skuId: number): Promise<string | null> {
-  let p = memoria.get(skuId);
-  if (!p) {
-    p = (async () => {
-      let url: string | null;
-      try {
-        url = await primaFotoSkuAction(skuId);
-      } catch {
-        memoria.delete(skuId); // errore di rete: la prossima volta riprova
-        return null;
-      }
-      if (!url) return null;
-      // Scarica davvero l'immagine prima di mostrarla: se non e' raggiungibile diventa "Foto mancante".
-      return new Promise<string | null>((resolve) => {
-        const img = new Image();
-        img.onload = () => resolve(url);
-        img.onerror = () => {
-          memoria.delete(skuId);
-          resolve(null);
-        };
-        img.src = url;
-      });
-    })();
-    memoria.set(skuId, p);
+async function caricaFoto(skuId: number): Promise<string | null> {
+  let url: string | null;
+  try {
+    url = await primaFotoSkuAction(skuId);
+  } catch {
+    return null;
   }
-  return p;
+  if (!url) return null;
+  // Scarica davvero l'immagine prima di mostrarla: se non e' raggiungibile diventa "Foto mancante".
+  return new Promise<string | null>((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(url);
+    img.onerror = () => resolve(null);
+    img.src = url;
+  });
 }
 
 export function SkuAnteprima({ skuId, children }: { skuId: number; children: ReactNode }) {

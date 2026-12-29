@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { UploadCloud, AlertTriangle, CheckCircle2, Loader2 } from "lucide-react";
+import { UploadCloud, AlertTriangle, CheckCircle2, Loader2, Download } from "lucide-react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -20,7 +20,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { anteprimaImportExcel, confermaImportExcel } from "./actions";
+import { anteprimaImportExcel, confermaImportExcel, type FileCodici } from "./actions";
 import type { AnteprimaImport, DecisioniImport } from "@/lib/excel-import-plan";
 
 type Stato =
@@ -28,7 +28,7 @@ type Stato =
   | { fase: "analisi_in_corso" }
   | { fase: "anteprima"; anteprima: AnteprimaImport; erroriRighe: string[] }
   | { fase: "conferma_in_corso"; anteprima: AnteprimaImport; erroriRighe: string[] }
-  | { fase: "completato"; skuCreati: number; movimentiCreati: number; skuAggiornati: number; rinominati: { vecchio: string; nuovo: string }[]; vendutiLiberati: number }
+  | { fase: "completato"; skuCreati: number; movimentiCreati: number; skuAggiornati: number; rinominati: { vecchio: string; nuovo: string }[]; vendutiLiberati: number; fileCodici: FileCodici | null; erroreFile: string | null }
   | { fase: "errore"; messaggio: string };
 
 export function ImportExcelFlow() {
@@ -68,6 +68,8 @@ export function ImportExcelFlow() {
       skuAggiornati: risultato.skuAggiornati,
       rinominati: risultato.rinominati,
       vendutiLiberati: risultato.vendutiLiberati,
+      fileCodici: risultato.fileCodici,
+      erroreFile: risultato.erroreFile,
     });
   }
 
@@ -85,7 +87,8 @@ export function ImportExcelFlow() {
           <CardDescription>
             Serve il Master (o il file grezzo STOCK_CONTO_VENDITA) - vengono letti solo i due fogli
             grezzi <strong>STOCK FP</strong> e <strong>STOCK FOGLI CV</strong>, mai le formule del
-            foglio MASTER. Righe con SKU vuoto o &quot;IGNORA&quot; sono escluse automaticamente.
+            foglio MASTER. Alle righe senza SKU il codice lo assegna BATCH; le etichette ETIC senza codice e le
+            righe &quot;IGNORA&quot; restano escluse.
           </CardDescription>
         </CardHeader>
         <CardContent className="flex flex-wrap items-center gap-3">
@@ -135,6 +138,28 @@ export function ImportExcelFlow() {
         </Card>
       )}
 
+      {stato.fase === "completato" && stato.fileCodici && (
+        <Card className="border-success/40">
+          <CardContent className="flex flex-wrap items-center gap-3 pt-6 text-sm">
+            <Button onClick={() => scaricaExcel(stato.fileCodici!)}>
+              <Download /> Scarica il file con i codici
+            </Button>
+            <p>
+              È il tuo file con {stato.fileCodici.righe === 1 ? "1 codice aggiunto" : `${stato.fileCodici.righe} codici aggiunti`} nella colonna SKU.
+              Rimandalo a chi te l&apos;ha inviato.
+            </p>
+          </CardContent>
+        </Card>
+      )}
+
+      {stato.fase === "completato" && stato.erroreFile && (
+        <Card className="border-warning/40">
+          <CardContent className="pt-6 text-sm text-warning">
+            Import riuscito, ma il file con i codici non è stato preparato: {stato.erroreFile}
+          </CardContent>
+        </Card>
+      )}
+
       {stato.fase === "completato" && stato.rinominati.length > 0 && (
         <Card className="border-warning/40">
           <CardHeader>
@@ -169,6 +194,89 @@ export function ImportExcelFlow() {
   );
 }
 
+function scaricaExcel(f: FileCodici) {
+  const bytes = Uint8Array.from(atob(f.base64), (c) => c.charCodeAt(0));
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = f.nome;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function RigheSenzaCodice({
+  righe,
+  decisioni,
+  onDecisioni,
+}: {
+  righe: AnteprimaImport["senzaCodice"];
+  decisioni: DecisioniImport;
+  onDecisioni: (d: DecisioniImport) => void;
+}) {
+  const scegli = (chiave: string, valore: string | null) => {
+    const nuove = { ...decisioni.righe };
+    if (valore === null) delete nuove[chiave];
+    else nuove[chiave] = valore;
+    onDecisioni({ ...decisioni, righe: nuove });
+  };
+  return (
+    <Card className="border-warning/50">
+      <CardHeader>
+        <CardTitle className="text-base">Righe senza SKU ({righe.length})</CardTitle>
+        <CardDescription>
+          Il codice lo assegna BATCH. Togli la spunta alle righe che non vuoi importare. Dopo l&apos;import scarichi il file con i codici.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="max-h-96 divide-y overflow-y-auto p-0">
+        {righe.map((r) => {
+          const scelta = decisioni.righe?.[r.chiave];
+          const daScegliere = r.stato === "da_decidere";
+          return (
+            <div key={r.chiave} className="flex flex-wrap items-center gap-3 px-6 py-2 text-sm">
+              {!daScegliere && (
+                <input
+                  type="checkbox"
+                  className="size-4"
+                  aria-label={`Importa ${r.artista} ${r.opera}`}
+                  checked={scelta !== "salta"}
+                  onChange={(e) => scegli(r.chiave, e.target.checked ? null : "salta")}
+                />
+              )}
+              <div className="min-w-0 flex-1">
+                <p className={scelta === "salta" ? "text-muted-foreground line-through" : ""}>
+                  <b>{r.artista}</b> — {r.opera}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  foglio {r.foglio}, riga {r.numeroRiga}, quantità {r.quantita}
+                </p>
+              </div>
+              {daScegliere ? (
+                <div className="flex flex-wrap gap-1">
+                  {[...r.candidati, "nuovo", "salta"].map((o) => (
+                    <Button key={o} type="button" size="sm" variant={scelta === o ? "default" : "outline"} onClick={() => scegli(r.chiave, o)}>
+                      {o === "nuovo" ? "Crea nuovo" : o === "salta" ? "Salta" : `È ${o}`}
+                    </Button>
+                  ))}
+                </div>
+              ) : (
+                <div className="flex items-center gap-2">
+                  {r.stato === "riconosciuto" && <Badge variant="secondary">esiste già</Badge>}
+                  <span className="font-mono text-xs">{scelta === "salta" ? "—" : r.skuCode}</span>
+                  {scelta && scelta !== "salta" && (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => scegli(r.chiave, null)}>
+                      Cambia
+                    </Button>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </CardContent>
+    </Card>
+  );
+}
+
 function AnteprimaVista({
   anteprima,
   erroriRighe,
@@ -191,8 +299,12 @@ function AnteprimaVista({
     anteprima.aggiornamenti.length === 0 &&
     anteprima.conflittiCodice.length === 0 &&
     anteprima.conflittiCampi.length === 0 &&
+    anteprima.senzaCodice.every((r) => r.stato === "saltato" || decisioni.righe?.[r.chiave] === "salta") &&
     valoriDaMemorizzare === 0;
+  // Le scelte sulle righe senza SKU non ricalcolano l'anteprima: si guarda cosa e' gia' stato scelto.
+  const righeDaDecidere = anteprima.senzaCodice.filter((r) => r.stato === "da_decidere" && !decisioni.righe?.[r.chiave]).length;
   const nonDecisi =
+    righeDaDecidere +
     anteprima.conflittiCodice.filter((c) => !decisioni.codici[c.skuCode]).length +
     anteprima.conflittiCampi.filter((c) => !decisioni.campi[c.chiave]).length;
 
@@ -226,6 +338,10 @@ function AnteprimaVista({
           )}
         </CardContent>
       </Card>
+
+      {anteprima.senzaCodice.length > 0 && (
+        <RigheSenzaCodice righe={anteprima.senzaCodice} decisioni={decisioni} onDecisioni={onDecisioni} />
+      )}
 
       {anteprima.conflittiCodice.length > 0 && (
         <Card className="border-warning/50">
@@ -457,7 +573,7 @@ function AnteprimaVista({
             </p>
           ) : nonDecisi > 0 ? (
             <p className="text-sm text-warning">
-              Mancano {nonDecisi} {nonDecisi === 1 ? "scelta" : "scelte"} sui conflitti: finché non le fai non si può importare.
+              Mancano {nonDecisi} {nonDecisi === 1 ? "scelta" : "scelte"} da fare: finché non le fai non si può importare.
             </p>
           ) : (
             <p className="text-sm text-muted-foreground">
