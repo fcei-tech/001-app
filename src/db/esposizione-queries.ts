@@ -41,6 +41,7 @@ export async function getBaseSku() {
       artista: sku.artista,
       opera: sku.opera,
       bloccatoVendita: sku.bloccatoVendita,
+      sempreDisponibile: sku.sempreDisponibile,
       prezzoEbay: sku.prezzoEbay,
       prezzoShopify: sku.prezzoShopify,
       prezzoSubito: sku.prezzoSubito,

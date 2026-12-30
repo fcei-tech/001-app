@@ -11,7 +11,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { TableEmpty } from "@/components/ui/table-empty";
 import { getBatch, getCanali, type OverrideLotto } from "@/db/pubblicazione-queries";
 import {
-  getSkuSelezionabiliPerBatch,
+  getSupportiPresenti, getSkuSelezionabiliPerBatch,
   getTipiOggetto,
   getProprietariAttivi,
   getUbicazioniAttive,
@@ -32,6 +32,7 @@ import { getEsaurimenti } from "@/db/esaurimenti-queries";
 import { SelettoreLottiBatch } from "@/components/pubblicazione/selettore-lotti";
 import { getTagBrevi } from "@/db/tag-queries";
 import { leggiTagParam } from "@/lib/tag-filtro";
+import { leggiSupportoParam } from "@/lib/supporto";
 import { SezioneAggiungiLotti } from "@/components/pubblicazione/sezione-aggiungi-lotti";
 import { MenuAzioniBatch } from "@/components/pubblicazione/menu-azioni-batch";
 import { TornaABozzaLink } from "@/components/pubblicazione/torna-a-bozza-link";
@@ -118,6 +119,7 @@ type SearchParams = {
   tag?: string;
   // Filtro "Senza il tag", deposito e "nascondi gli sku gia' in un batch" del picker.
   notag?: string;
+  supporto?: string;
   deposito?: string;
   inbatch?: string;
   // "Almeno N pezzi liberi" (Disponibile - Impegnato) del picker.
@@ -367,11 +369,12 @@ export default async function BatchPubblicazionePage({
   const tagIds = leggiTagParam(sp.tag);
   // Filtri "non ha" e "gia' in un batch" (picker).
   const escludiTagIds = leggiTagParam(sp.notag);
+  const supporti = leggiSupportoParam(sp.supporto);
   const ubicazioneId = sp.deposito && Number.isInteger(Number(sp.deposito)) && Number(sp.deposito) > 0 ? Number(sp.deposito) : undefined;
   const nascondiGiaInBatch = sp.inbatch === "no";
   const pezziLiberiMin = sp.liberi && Number.isInteger(Number(sp.liberi)) && Number(sp.liberi) > 0 ? Number(sp.liberi) : undefined;
   const filtriAttiviPicker = Boolean(
-    escludiTagIds.length > 0 || ubicazioneId || nascondiGiaInBatch || pezziLiberiMin != null ||
+    escludiTagIds.length > 0 || supporti.length > 0 || ubicazioneId || nascondiGiaInBatch || pezziLiberiMin != null ||
     sp.q || tipoId || condizione || proprietarioId || conFoto ||
     prezzoEbayMin != null || prezzoEbayMax != null ||
     prezzoCatawikiMin != null || prezzoCatawikiMax != null ||
@@ -379,7 +382,7 @@ export default async function BatchPubblicazionePage({
     quantitaMin != null || quantitaMax != null || valoreCaricoMin != null || valoreCaricoMax != null || tagIds.length > 0
   );
 
-  const [righeDisponibili, tipi, proprietariElenco, tagDisponibili, ubicazioniElenco] = inBozza
+  const [righeDisponibili, tipi, proprietariElenco, tagDisponibili, ubicazioniElenco, supportiPresenti] = inBozza
     ? await Promise.all([
         // soloDisponibileReale = canale.esclusivo (2026-09-25, sessione 6):
         // esclude gli sku gia' interamente impegnati su un ALTRO canale
@@ -389,7 +392,7 @@ export default async function BatchPubblicazionePage({
         // comportamento precedente.
         getSkuSelezionabiliPerBatch(
           {
-            ricerca: sp.q, tagIds, escludiTagIds, ubicazioneId, pezziLiberiMin,
+            ricerca: sp.q, tagIds, escludiTagIds, supporti, ubicazioneId, pezziLiberiMin,
             giaInBatch: nascondiGiaInBatch ? { valore: "no", canaleId: batch.canaleId } : undefined,
             tipoId, condizione, proprietarioId, conFoto, ordina, direzione,
             prezzoEbayMin, prezzoEbayMax, prezzoCatawikiMin, prezzoCatawikiMax,
@@ -401,8 +404,9 @@ export default async function BatchPubblicazionePage({
         getProprietariAttivi(),
         getTagBrevi(),
         getUbicazioniAttive(),
+        getSupportiPresenti(),
       ])
-    : [[], [], [], [], []];
+    : [[], [], [], [], [], []];
   const righePicker = righeDisponibili.filter((r) => !idGiaInBatch.has(r.id));
 
   // Dati per il form "Consegna" (asta_fisica, 2026-09-25 sessione 5) - solo
@@ -593,6 +597,7 @@ export default async function BatchPubblicazionePage({
             <SelettoreLottiBatch
               righe={righePicker}
               tagDisponibili={tagDisponibili}
+              supportiPresenti={supportiPresenti}
               tipi={tipi}
               proprietari={proprietariElenco}
               ubicazioni={ubicazioniElenco}
@@ -619,6 +624,7 @@ export default async function BatchPubblicazionePage({
                 valoreCaricoMax: sp.valoreCaricoMax ?? "",
                 tag: tagIds.join(","),
                 notag: escludiTagIds.join(","),
+                supporto: supporti.join(","),
                 deposito: ubicazioneId ? String(ubicazioneId) : "tutti",
                 inbatch: nascondiGiaInBatch ? "no" : "tutti",
                 liberi: pezziLiberiMin ? String(pezziLiberiMin) : "",

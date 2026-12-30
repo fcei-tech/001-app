@@ -61,6 +61,7 @@ async function candidati(s: StrategiaCatawiki): Promise<{ candidati: CandidatoCa
       id: sku.id,
       codice: sku.skuCode,
       riserva: sku.riservaCatawiki,
+      sempre: sku.sempreDisponibile,
       prezzo: sku.prezzoCatawiki,
       anno: sku.anno,
       foto: sql<number>`(select count(*)::int from ${fotoSku} f where f.sku_id = "sku"."id")`,
@@ -76,6 +77,8 @@ async function candidati(s: StrategiaCatawiki): Promise<{ candidati: CandidatoCa
     })
     .from(sku)
     .where(eq(sku.bloccatoVendita, false));
+  // Sempre disponibile: la quantita' non conta, ma un lotto alla volta (occupato = 0).
+  for (const r of righe) if (r.sempre) r.libero = Number(r.inCoda) > 0 ? 0 : Math.max(Number(r.libero), s.liberiMinimiMassiva, s.liberiMinimiAdattiva, 1);
   const possibili = righe.filter((r) => Number(r.libero) > 0 && Number(r.inBozza) === 0);
   const esclusi: SkuEscluso[] = [];
   const completi = possibili.filter((r) => {

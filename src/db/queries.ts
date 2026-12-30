@@ -1,3 +1,4 @@
+import { liberoPerLotti } from "@/lib/sempre-disponibile";
 import { and, asc, desc, eq, exists, ilike, inArray, notExists, or, sql, type AnyColumn, type SQL } from "drizzle-orm";
 import { db } from "./index";
 import {
@@ -28,6 +29,7 @@ export type RigaMagazzino = {
   larghezza: string | null;
   altezza: string | null;
   supporto: string | null;
+  sempreDisponibile: boolean;
   anno: string | null;
   condizione: string;
   tipo: string;
@@ -121,6 +123,10 @@ export type FiltriMagazzino = {
   // Filtro "Senza il tag": esclude solo chi ha QUEL tag, anche se lo sku ha altri tag.
   // Basta averne uno fra quelli scelti per essere escluso.
   escludiTagIds?: number[];
+  // Supporto: codici (F, T, C...), basta che lo sku ne abbia uno. Vedi lib/supporto.ts.
+  supporti?: string[];
+  // Solo per i picker: con disponibilita "disponibile" tiene anche gli sku "Sempre disponibile" a 0.
+  ancheSempreDisponibili?: boolean;
   // Solo picker: "si" = solo sku gia' presenti in un batch di questo canale (qualunque stato),
   // "no" = solo sku che non sono in nessun batch di questo canale.
   giaInBatch?: { valore: "si" | "no"; canaleId: number };
@@ -185,6 +191,17 @@ const RANGO_CONDIZIONE = sql`case ${sku.condizione}
 // funzione garantisce un'istanza fresca per ogni chiamata invece di
 // condividerne una fra tutte le esecuzioni concorrenti di getMagazzino.
 const quantitaDisponibileSql = () => sql`coalesce(sum(${movimentiMagazzino.quantitaDelta}), 0)`;
+// Stesso raggruppamento di codiceSupporto() in lib/supporto.ts.
+const supportoSql = () => sql<string>`case upper(trim(coalesce(${sku.supporto}, '')))
+  when '' then 'F' when 'CARTA' then 'F' when 'TELATO' then 'T' when 'CORNICE' then 'C'
+  else upper(trim(${sku.supporto})) end`;
+
+// I supporti presenti a Magazzino, per le voci del filtro.
+export async function getSupportiPresenti(): Promise<string[]> {
+  const righe = await db.selectDistinct({ s: supportoSql() }).from(sku);
+  return righe.map((r) => r.s).sort();
+}
+
 const proprietaSql = () => sql`coalesce(string_agg(distinct ${proprietari.nome}, ', '), '')`;
 // Elenco "Nome (qtà)" dei depositi dove sta lo sku (solo saldi != 0). Stringa
 // letterale "sku"."id" per lo stesso motivo spiegato su impegnatoSql.
@@ -257,6 +274,7 @@ export function vendutoApertoSql() {
   return sql`(
     bl.esito = 'venduto'
     and bl.chiuso_at is null
+    and not exists (select 1 from ${sku} sd where sd.id = bl.sku_id and sd.sempre_disponibile)
     and coalesce((select sum(ms.quantita_delta) from ${movimentiMagazzino} ms where ms.sku_id = bl.sku_id), 0) > 0
     and coalesce(bl.esito_data, bl.esito_at, bl.created_at) > coalesce(
       (select (ia.valore->>'at')::timestamp from impostazioni_app ia where ia.chiave = 'ultimo_import_fpcv'),
@@ -348,6 +366,7 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
       )
     );
   }
+  if (filtri.supporti && filtri.supporti.length > 0) condizioniWhere.push(inArray(supportoSql(), filtri.supporti));
   if (filtri.tipoId) condizioniWhere.push(eq(sku.tipoId, filtri.tipoId));
   if (filtri.condizione) {
     condizioniWhere.push(eq(sku.condizione, filtri.condizione as (typeof condizioneEnum.enumValues)[number]));
@@ -409,7 +428,13 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
   // and() invece di sovrascriversi a vicenda, cosi' "Esaurito" e un range
   // quantita' esplicito possono coesistere senza conflitti impliciti.
   const condizioniHaving = [];
-  if (filtri.disponibilita === "disponibile") condizioniHaving.push(sql`coalesce(sum(${movimentiMagazzino.quantitaDelta}), 0) > 0`);
+  if (filtri.disponibilita === "disponibile") {
+    condizioniHaving.push(
+      filtri.ancheSempreDisponibili
+        ? sql`(coalesce(sum(${movimentiMagazzino.quantitaDelta}), 0) > 0 or ${sku.sempreDisponibile})`
+        : sql`coalesce(sum(${movimentiMagazzino.quantitaDelta}), 0) > 0`
+    );
+  }
   if (filtri.disponibilita === "esaurito") condizioniHaving.push(sql`coalesce(sum(${movimentiMagazzino.quantitaDelta}), 0) <= 0`);
   if (filtri.quantitaMin != null) condizioniHaving.push(sql`coalesce(sum(${movimentiMagazzino.quantitaDelta}), 0) >= ${filtri.quantitaMin}`);
   if (filtri.quantitaMax != null) condizioniHaving.push(sql`coalesce(sum(${movimentiMagazzino.quantitaDelta}), 0) <= ${filtri.quantitaMax}`);
@@ -476,6 +501,7 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
       larghezza: sku.larghezza,
       altezza: sku.altezza,
       supporto: sku.supporto,
+      sempreDisponibile: sku.sempreDisponibile,
       anno: sku.anno,
       condizione: sku.condizione,
       tipo: tipiOggetto.nome,
@@ -578,10 +604,10 @@ export async function getSkuSelezionabiliPerBatch(
   soloDisponibileReale = false
 ): Promise<RigaMagazzino[]> {
   const { pezziLiberiMin, ...filtriMagazzino } = filtri;
-  const righe = await getMagazzino({ ...filtriMagazzino, bloccato: "no", disponibilita: "disponibile" });
+  const righe = await getMagazzino({ ...filtriMagazzino, bloccato: "no", disponibilita: "disponibile", ancheSempreDisponibili: true });
   let risultato = righe.filter((r) => r.skuCode !== "IGNORA");
-  if (soloDisponibileReale) risultato = risultato.filter((r) => r.quantitaDisponibile - r.impegnato > 0);
-  if (pezziLiberiMin != null) risultato = risultato.filter((r) => r.quantitaDisponibile - r.impegnato >= pezziLiberiMin);
+  if (soloDisponibileReale) risultato = risultato.filter((r) => liberoPerLotti(r) > 0);
+  if (pezziLiberiMin != null) risultato = risultato.filter((r) => (r.sempreDisponibile ? r.impegnato === 0 : liberoPerLotti(r) >= pezziLiberiMin));
   return risultato;
 }
 

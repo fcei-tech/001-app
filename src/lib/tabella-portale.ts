@@ -43,6 +43,7 @@ export type InputRigaPortale = {
   libero: number;
   quantitaAutomatica: number; // dalla fascia (o fissa del canale)
   haFoto?: boolean;
+  sempreDisponibile?: boolean;
   prezzoOggi: number | null; // prezzo calcolato per quel portale
   reg: {
     inVetrina: boolean;
@@ -127,7 +128,7 @@ export function calcolaRigaPortale(i: InputRigaPortale): RigaPortale | null {
     if (pezziOra > 0) return { ...base, stato: "esaurito", motivi: ["pezzi"], esauritoOnline: false };
   } else if (pezziOra === 0) {
     motivi.push("disponibile");
-  } else if (pezziOverride !== null ? dopo !== pezziOra : pezziOra > dopo) {
+  } else if (pezziOverride !== null || i.sempreDisponibile ? dopo !== pezziOra : pezziOra > dopo) {
     motivi.push("pezzi");
   }
   if (prezziDiversi(i.reg?.prezzoCaricato ?? null, i.prezzoOggi)) motivi.push("prezzo");

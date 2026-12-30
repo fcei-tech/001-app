@@ -2,7 +2,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { db } from "./index";
 import { bloccoSkuCanale, esposizioneCanale, filePortale, fotoSku, overridePortale, sku, storicoPortale } from "./schema";
 import { getBaseSku, getCanaliStatici, type CanaleStatico } from "./esposizione-queries";
-import { disponibileLibero, prezziDiversi, prezzoPerPortale, quantitaDaCaricare } from "@/lib/esposizione";
+import { pezziStatici, prezziDiversi, prezzoPerPortale } from "@/lib/esposizione";
 import { getRegolePrezzi } from "./impostazioni-app-queries";
 import type { VoceAllineamento } from "@/lib/allinea-portale";
 import {
@@ -43,7 +43,7 @@ export async function calcolaTabelle(): Promise<{ canali: CanaleStatico[]; righe
       const reg = regMap.get(chiave);
       const ov = ovMap.get(chiave);
       const motivoBlocco = bloccoMap.get(chiave);
-      const libero = disponibileLibero(s.disponibile, s.impegnato);
+      const { libero, automatica } = pezziStatici(s, c.impostazioni, regole.fasceQuantita);
       const riga = calcolaRigaPortale({
         skuId: s.id,
         skuCode: s.skuCode,
@@ -53,7 +53,8 @@ export async function calcolaTabelle(): Promise<{ canali: CanaleStatico[]; righe
         ritirato: !s.bloccatoVendita && motivoBlocco === "ritiro",
         libero,
         haFoto: skuConFoto.has(s.id),
-        quantitaAutomatica: quantitaDaCaricare(libero, c.impostazioni, regole.fasceQuantita),
+        quantitaAutomatica: automatica,
+        sempreDisponibile: s.sempreDisponibile,
         prezzoOggi: prezzoPerPortale(c.nome, s, regole),
         reg: reg
           ? {

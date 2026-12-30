@@ -19,6 +19,8 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { FiltroTag } from "@/components/tag/filtro-tag";
+import { FiltroSupporto } from "@/components/filtri/filtro-supporto";
+import { etichettaSupporto, leggiSupportoParam } from "@/lib/supporto";
 import { BarraFiltri, CampoFiltro, Scorciatoia, type ChipFiltro } from "@/components/filtri/barra-filtri";
 import { AssegnaTagSelezione } from "@/components/tag/assegna-tag-dialog";
 import type { TagBreve } from "@/db/tag-queries";
@@ -31,6 +33,7 @@ import { aggiungiLottiABatch } from "@/app/pubblicazione/actions";
 import { applicaOrdine, spostaColonna, useOrdineColonne } from "@/lib/ordine-colonne";
 import { useSelezioneMultipla } from "@/lib/selezione-multipla";
 import { pl } from "@/lib/plurale";
+import { liberoPerLotti } from "@/lib/sempre-disponibile";
 
 const CONDIZIONI = ["A", "A-", "B+", "B", "B-", "C"];
 
@@ -139,7 +142,8 @@ const COLONNE: DefinizioneColonna[] = [
   {
     id: "libero", etichetta: "Libero", defaultVisibile: true, allineaDestra: true, chiaveOrdinamento: "libero",
     render: (r) => {
-      const libero = r.quantitaDisponibile - r.impegnato;
+      if (r.sempreDisponibile && r.impegnato === 0) return <Badge variant="secondary">Sempre disp.</Badge>;
+      const libero = liberoPerLotti(r);
       return (
         <span
           className={`inline-flex items-center gap-1 font-semibold ${libero <= 0 ? "text-warning" : ""}`}
@@ -289,6 +293,7 @@ export type FiltriPickerIniziali = {
   tag: string;
   // "Senza il tag" (id separati da virgola) e deposito.
   notag: string;
+  supporto: string;
   deposito: string;
   // "no" = nascondi gli sku gia' presenti in un batch di questo portale; "tutti" = non nascondere.
   inbatch: string;
@@ -299,6 +304,7 @@ export type FiltriPickerIniziali = {
 export function SelettoreLottiBatch({
   righe,
   tagDisponibili,
+  supportiPresenti,
   tipi,
   proprietari,
   ubicazioni,
@@ -312,6 +318,7 @@ export function SelettoreLottiBatch({
 }: {
   righe: RigaMagazzino[];
   tagDisponibili: TagBreve[];
+  supportiPresenti: string[];
   tipi: { id: number; nome: string }[];
   proprietari: { id: number; nome: string }[];
   ubicazioni: { id: number; nome: string }[];
@@ -405,6 +412,7 @@ export function SelettoreLottiBatch({
     if (f.valoreCaricoMax) params.set("valoreCaricoMax", f.valoreCaricoMax);
     if (f.tag) params.set("tag", f.tag);
     if (f.notag) params.set("notag", f.notag);
+    if (f.supporto) params.set("supporto", f.supporto);
     if (f.deposito !== "tutti") params.set("deposito", f.deposito);
     if (f.inbatch !== "tutti") params.set("inbatch", f.inbatch);
     if (f.liberi) params.set("liberi", f.liberi);
@@ -431,7 +439,7 @@ export function SelettoreLottiBatch({
       q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", confoto: "no",
       prezzoEbayMin: "", prezzoEbayMax: "", prezzoCatawikiMin: "", prezzoCatawikiMax: "",
       riservaCatawikiMin: "", riservaCatawikiMax: "", quantitaMin: "", quantitaMax: "", valoreCaricoMin: "", valoreCaricoMax: "", tag: "",
-      notag: "", deposito: "tutti", inbatch: "tutti", liberi: "",
+      notag: "", supporto: "", deposito: "tutti", inbatch: "tutti", liberi: "",
     };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
@@ -458,6 +466,7 @@ export function SelettoreLottiBatch({
   if (filtri.tipo !== "tutti") chips.push({ id: "tipo", etichetta: "Tipo", valore: nomeDi(tipi, filtri.tipo), rimuovi: () => cambia({ tipo: "tutti" }) });
   if (filtri.condizione !== "tutti") chips.push({ id: "condizione", etichetta: "Condizione", valore: filtri.condizione, rimuovi: () => cambia({ condizione: "tutti" }) });
   if (filtri.proprieta !== "tutti") chips.push({ id: "proprieta", etichetta: "Proprietario", valore: nomeDi(proprietari, filtri.proprieta), rimuovi: () => cambia({ proprieta: "tutti" }) });
+  if (filtri.supporto) chips.push({ id: "supporto", etichetta: "Supporto", valore: leggiSupportoParam(filtri.supporto).map(etichettaSupporto).join(", "), rimuovi: () => cambia({ supporto: "" }) });
   if (filtri.confoto === "si") chips.push({ id: "confoto", etichetta: "Foto", valore: "Solo con foto salvate", rimuovi: () => cambia({ confoto: "no" }) });
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.tag).includes(x.id))) {
     chips.push({ id: `tag-${t.id}`, etichetta: "Solo con", valore: t.nome, rimuovi: () => cambia({ tag: scriviTagParam(leggiTagParam(filtri.tag).filter((x) => x !== t.id)) }) });
@@ -576,6 +585,9 @@ export function SelettoreLottiBatch({
         </CampoFiltro>
         <CampoFiltro etichetta="Senza il tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.notag)} onChange={(ids) => cambia({ notag: scriviTagParam(ids) })} />
+        </CampoFiltro>
+        <CampoFiltro etichetta="Supporto">
+          <FiltroSupporto opzioni={supportiPresenti} valore={leggiSupportoParam(filtri.supporto)} onChange={(v) => cambia({ supporto: v.join(",") })} />
         </CampoFiltro>
         <CampoFiltro etichetta="Tipo">
           <Select value={filtri.tipo} onValueChange={(v) => cambia({ tipo: v })}>

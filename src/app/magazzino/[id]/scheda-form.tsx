@@ -52,6 +52,7 @@ type ItemForm = {
   prezzoBidspirit: string | null;
   riservaBidspirit: string | null;
   bloccatoVendita: boolean;
+  sempreDisponibile: boolean;
 };
 
 // Scheda sku: back-button + form dati, in un unico componente client perche'
@@ -235,6 +236,17 @@ export function SchedaSkuForm({
                 </div>
               </div>
             )}
+
+            <div className="flex flex-col gap-1">
+              <label className="flex items-center gap-2 text-sm">
+                <Checkbox name="sempreDisponibile" defaultChecked={item.sempreDisponibile} onCheckedChange={() => setModificato(true)} />
+                Sempre disponibile
+              </label>
+              <p className="pl-6 text-xs text-muted-foreground">
+                Si pubblica anche a 0 pezzi: 3 pezzi su Shopify ed eBay, un lotto alla volta nelle aste. L&apos;import FP/CV ne ignora la
+                quantità.
+              </p>
+            </div>
 
             <label className="flex items-center gap-2 text-sm">
               <Checkbox name="bloccatoVendita" defaultChecked={item.bloccatoVendita} onCheckedChange={() => setModificato(true)} />

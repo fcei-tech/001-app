@@ -2,7 +2,7 @@ import { db } from "./index";
 import { getBaseSku } from "./esposizione-queries";
 import { getRegolePrezzi } from "./impostazioni-app-queries";
 import { bloccoSkuCanale, esposizioneCanale } from "./schema";
-import { disponibileLibero, prezzoPerPortale, quantitaDaCaricare } from "@/lib/esposizione";
+import { pezziStatici, prezzoPerPortale } from "@/lib/esposizione";
 import { type StatoSkuMaster } from "@/lib/master-stato-portali";
 
 export type AnteprimaStatoPortali = {
@@ -73,11 +73,10 @@ async function costruisciPiano(stato: StatoSkuMaster[]): Promise<Piano> {
           cont.caricatiNuovi++;
           // Il Master non ricorda quanti pezzi erano online: si parte dalla
           // fascia del disponibile di adesso (minimo 1: lo sku e' online).
-          const libero = disponibileLibero(b.disponibile, b.impegnato);
           piano.caricati.push({
             skuId: b.id,
             canaleId: canale.id,
-            quantita: Math.max(1, quantitaDaCaricare(libero, canale.impostazioni, regole.fasceQuantita)),
+            quantita: Math.max(1, pezziStatici(b, canale.impostazioni, regole.fasceQuantita).automatica),
             // Da qui parte il controllo "Da riprezzare": si assume online il
             // prezzo di oggi.
             prezzo: prezzoPerPortale(nome, b, regole),

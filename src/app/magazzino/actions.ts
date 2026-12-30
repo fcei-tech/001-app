@@ -306,6 +306,7 @@ export async function modificaSku(formData: FormData) {
       // I tag non si salvano da qui (2026-10-30): sono un elenco, vedi Archivi > Tag.
       note: testoOVuoto(formData.get("note")),
       bloccatoVendita: formData.get("bloccatoVendita") === "on",
+      sempreDisponibile: formData.get("sempreDisponibile") === "on",
       valoreCarico: numeroOVuoto(formData.get("valoreCarico")),
       prezzoEbay: numeroOVuoto(formData.get("prezzoEbay")),
       prezzoCatawiki: numeroOVuoto(formData.get("prezzoCatawiki")),

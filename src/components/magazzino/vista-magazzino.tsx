@@ -40,6 +40,8 @@ import { CellTesto, CellSelect, CellMisura } from "@/components/magazzino/editab
 import { CellaCampoPersonalizzato } from "@/components/magazzino/cella-campo-personalizzato";
 import type { CampoPersonalizzato } from "@/lib/campi-personalizzati";
 import { FiltroTag } from "@/components/tag/filtro-tag";
+import { FiltroSupporto } from "@/components/filtri/filtro-supporto";
+import { etichettaSupporto, leggiSupportoParam } from "@/lib/supporto";
 import { BarraFiltri, CampoFiltro, Scorciatoia, type ChipFiltro } from "@/components/filtri/barra-filtri";
 import { BarraSelezione } from "@/components/filtri/barra-selezione";
 import { EsportaMagazzino } from "@/components/magazzino/esporta-magazzino";
@@ -378,12 +380,15 @@ const COLONNE: DefinizioneColonna[] = [
     ) },
   { id: "disponibile", etichetta: "Disponibile", defaultVisibile: true, allineaDestra: true,
     render: (r, ctx) => (
-      <CellaQuantita
-        totale={r.quantitaDisponibile}
-        giacenze={r.giacenze}
-        onSalvaDiretta={(riga, nuovo) => ctx.correggiDaTabella(r, riga, nuovo)}
-        onApriGiacenza={() => ctx.apriGiacenza(r)}
-      />
+      <div className="flex flex-col items-end gap-0.5">
+        <CellaQuantita
+          totale={r.quantitaDisponibile}
+          giacenze={r.giacenze}
+          onSalvaDiretta={(riga, nuovo) => ctx.correggiDaTabella(r, riga, nuovo)}
+          onApriGiacenza={() => ctx.apriGiacenza(r)}
+        />
+        {r.sempreDisponibile && <Badge variant="secondary" className="whitespace-nowrap">Sempre disp.</Badge>}
+      </div>
     ) },
   { id: "numeroFoto", etichetta: "N. foto", defaultVisibile: true, allineaDestra: true, render: (r) => r.numeroFoto },
   {
@@ -559,6 +564,8 @@ export type FiltriIniziali = {
   tag: string;
   // Filtro "Senza il tag" (id separati da virgola).
   notag: string;
+  // Supporti scelti, separati da virgola ("" = tutti).
+  supporto: string;
   // Valore di carico minimo/massimo in euro interi ("" = nessun limite).
   valoreCaricoMin: string;
   valoreCaricoMax: string;
@@ -575,6 +582,7 @@ export function VistaMagazzino({
   conteggi,
   canaliStatici,
   tagDisponibili,
+  supportiPresenti,
   sogliaCatawiki,
   campiPersonalizzati,
   filtriAttivi,
@@ -582,6 +590,7 @@ export function VistaMagazzino({
   campiPersonalizzati: CampoPersonalizzato[];
   sogliaCatawiki: number;
   tagDisponibili: TagBreve[];
+  supportiPresenti: string[];
   conteggi: { senzaFoto: number; mancanti: number; bloccati: number };
   canaliStatici: { id: number; nome: string }[];
   righe: RigaMagazzino[];
@@ -864,6 +873,7 @@ export function VistaMagazzino({
     if (f.mancanti === "si") params.set("mancanti", "si");
     if (f.tag) params.set("tag", f.tag);
     if (f.notag) params.set("notag", f.notag);
+    if (f.supporto) params.set("supporto", f.supporto);
     if (f.valoreCaricoMin) params.set("valoreCaricoMin", f.valoreCaricoMin);
     if (f.valoreCaricoMax) params.set("valoreCaricoMax", f.valoreCaricoMax);
     if (!azzeraOrdinamento) {
@@ -884,7 +894,7 @@ export function VistaMagazzino({
   // "Azzera tutto" toglie tutti i filtri (ricerca compresa); l'ordinamento ha
   // la sua voce "Togli l'ordinamento" nel menu Ordina.
   function azzeraFiltri() {
-    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "", valoreCaricoMin: "", valoreCaricoMax: "" };
+    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "", supporto: "", valoreCaricoMin: "", valoreCaricoMax: "" };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
   }
@@ -1061,6 +1071,7 @@ export function VistaMagazzino({
   if (filtri.deposito !== "tutti") chips.push({ id: "deposito", etichetta: "Deposito", valore: nomeDi(ubicazioni, filtri.deposito), rimuovi: () => cambia({ deposito: "tutti" }) });
   if (filtri.disponibilita !== "tutti") chips.push({ id: "disponibilita", etichetta: "Disponibilità", valore: filtri.disponibilita === "esaurito" ? "Esaurito" : "Disponibile", rimuovi: () => cambia({ disponibilita: "tutti" }) });
   if (filtri.bloccato !== "tutti") chips.push({ id: "bloccato", etichetta: "Bloccato", valore: filtri.bloccato === "si" ? "Sì" : "No", rimuovi: () => cambia({ bloccato: "tutti" }) });
+  if (filtri.supporto) chips.push({ id: "supporto", etichetta: "Supporto", valore: leggiSupportoParam(filtri.supporto).map(etichettaSupporto).join(", "), rimuovi: () => cambia({ supporto: "" }) });
   if (filtri.senzafoto === "si") chips.push({ id: "senzafoto", etichetta: "Foto", valore: "Senza foto", rimuovi: () => cambia({ senzafoto: "no" }) });
   if (filtri.mancanti === "si") chips.push({ id: "mancanti", etichetta: "Dati mancanti", valore: "Sì", rimuovi: () => cambia({ mancanti: "no" }) });
   if (filtri.valoreCaricoMin || filtri.valoreCaricoMax) chips.push({ id: "valoreCarico", etichetta: "Valore di carico", valore: `${filtri.valoreCaricoMin || "…"} – ${filtri.valoreCaricoMax || "…"}`, rimuovi: () => cambia({ valoreCaricoMin: "", valoreCaricoMax: "" }) });
@@ -1172,6 +1183,9 @@ export function VistaMagazzino({
         </CampoFiltro>
         <CampoFiltro etichetta="Senza il tag">
           <FiltroTag tag={tagDisponibili} valore={leggiTagParam(filtri.notag)} onChange={(ids) => cambia({ notag: scriviTagParam(ids) })} />
+        </CampoFiltro>
+        <CampoFiltro etichetta="Supporto">
+          <FiltroSupporto opzioni={supportiPresenti} valore={leggiSupportoParam(filtri.supporto)} onChange={(v) => cambia({ supporto: v.join(",") })} />
         </CampoFiltro>
         <CampoFiltro etichetta="Tipo">
           <Select value={filtri.tipo} onValueChange={(v) => cambia({ tipo: v })}>
@@ -1422,6 +1436,7 @@ export function VistaMagazzino({
                   </TableCell>
                   <TableCell className="p-0"><Link href={`/magazzino/${r.id}`} className="block font-mono text-xs p-3">
                       <SkuAnteprima skuId={r.id}>{r.skuCode}</SkuAnteprima>
+                      {r.sempreDisponibile && <span className="ml-1 text-xs text-muted-foreground" title="Sempre disponibile">∞</span>}
                     </Link></TableCell>
                   {vociOrdinate.map((v) =>
                     v.std ? (

@@ -132,6 +132,9 @@ export const sku = pgTable("sku", {
   larghezza: numeric("larghezza", { precision: 6, scale: 1 }), // cm
   altezza: numeric("altezza", { precision: 6, scale: 1 }), // cm
   supporto: text("supporto"), // es. TELATO, CARTA - testo libero per ora
+  // "Sempre disponibile" (2026-12-30): es. i telati fatti su richiesta. La quantita' a Magazzino non conta per
+  // pubblicare (vedi lib/sempre-disponibile.ts) e l'import FP/CV la ignora.
+  sempreDisponibile: boolean("sempre_disponibile").notNull().default(false),
 
   anno: text("anno"), // epoca/anno, facoltativo, testo libero ("circa 1965")
 

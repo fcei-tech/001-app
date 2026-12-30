@@ -1,7 +1,7 @@
 import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
 import { getCampiPersonalizzati } from "@/db/campi-personalizzati-queries";
 import { Header } from "@/components/header";
-import { getMagazzino, getProprietariAttivi, getTipiOggetto, getUbicazioniAttive, type ColonnaOrdinabile } from "@/db/queries";
+import { getMagazzino, getSupportiPresenti, getProprietariAttivi, getTipiOggetto, getUbicazioniAttive, type ColonnaOrdinabile } from "@/db/queries";
 import { getCanaliStatici } from "@/db/esposizione-queries";
 import { VistaMagazzino } from "@/components/magazzino/vista-magazzino";
 import { getTagBrevi } from "@/db/tag-queries";
@@ -12,6 +12,7 @@ import { campiMancanti } from "@/lib/campi-mancanti-pubblicazione";
 import { getBlocchiConUso, prossimoSkuLibero } from "@/db/codici-sku-queries";
 import { DIMENSIONE_BLOCCO_STANDARD } from "@/lib/codici-sku";
 import { leggiTagParam } from "@/lib/tag-filtro";
+import { leggiSupportoParam } from "@/lib/supporto";
 
 // Whitelist di validazione del parametro URL ?ordina= (2026-09-23, estesa a
 // tutte le colonne per regola permanente - vedi ColonnaOrdinabile in
@@ -43,6 +44,7 @@ type SearchParams = {
   tag?: string;
   // Filtro "Senza il tag": id separati da virgola.
   notag?: string;
+  supporto?: string;
   // Valore di carico minimo/massimo (2026-12-16), interi in euro.
   valoreCaricoMin?: string;
   valoreCaricoMax?: string;
@@ -71,17 +73,18 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const soloDatiMancanti = sp.mancanti === "si";
   const tagIds = leggiTagParam(sp.tag);
   const escludiTagIds = leggiTagParam(sp.notag);
+  const supporti = leggiSupportoParam(sp.supporto);
   const ordina = sp.ordina && ((COLONNE_ORDINABILI as string[]).includes(sp.ordina) || /^cp_\d+$/.test(sp.ordina)) ? (sp.ordina as ColonnaOrdinabile) : undefined;
   const direzione = sp.direzione === "desc" ? "desc" : sp.direzione === "asc" ? "asc" : undefined;
   const valoreCaricoMin = numeroParam(sp.valoreCaricoMin);
   const valoreCaricoMax = numeroParam(sp.valoreCaricoMax);
 
-  const filtriAttivi = Boolean(q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || valoreCaricoMin != null || valoreCaricoMax != null);
+  const filtriAttivi = Boolean(q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || supporti.length > 0 || valoreCaricoMin != null || valoreCaricoMax != null);
 
   const regolePrezzi = await getRegolePrezzi();
   const campiPersonalizzati = await getCampiPersonalizzati();
-  const [righe, tipi, proprietari, ubicazioni, canaliStatici, tagDisponibili, prossimoLibero, blocchiCodici, righeTutte] = await Promise.all([
-    getMagazzino({ ricerca: q, tagIds, escludiTagIds, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, senzaFoto, soloDatiMancanti, valoreCaricoMin, valoreCaricoMax, ordina, direzione }),
+  const [righe, tipi, proprietari, ubicazioni, canaliStatici, tagDisponibili, prossimoLibero, blocchiCodici, righeTutte, supportiPresenti] = await Promise.all([
+    getMagazzino({ ricerca: q, tagIds, escludiTagIds, supporti, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, senzaFoto, soloDatiMancanti, valoreCaricoMin, valoreCaricoMax, ordina, direzione }),
     getTipiOggetto(),
     getProprietariAttivi(),
     getUbicazioniAttive(),
@@ -91,6 +94,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
     getBlocchiConUso(),
     // La testata vale per tutto il magazzino: se ci sono filtri serve l'elenco completo.
     filtriAttivi ? getMagazzino({}) : Promise.resolve(null),
+    getSupportiPresenti(),
   ]);
   const testata = calcolaTestata(
     righeTutte ?? righe,
@@ -128,6 +132,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
           conteggi={conteggi}
           canaliStatici={canaliStatici.map((c) => ({ id: c.id, nome: c.nome }))}
           tagDisponibili={tagDisponibili}
+          supportiPresenti={supportiPresenti}
           sogliaCatawiki={regolePrezzi.sogliaMinimaCatawiki}
           campiPersonalizzati={campiPersonalizzati}
           tipi={tipi}
@@ -146,6 +151,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
             mancanti: soloDatiMancanti ? "si" : "no",
             tag: tagIds.join(","),
             notag: escludiTagIds.join(","),
+            supporto: supporti.join(","),
             valoreCaricoMin: sp.valoreCaricoMin ?? "",
             valoreCaricoMax: sp.valoreCaricoMax ?? "",
           }}

@@ -32,6 +32,7 @@ import type { ProprietaImport, RigaGrezza, RigaSenzaCodice } from "./excel-impor
 import { assegnaCodici, type AssegnazioneRiga } from "./excel-senza-codice";
 
 type SkuEsistente = {
+  sempreDisponibile: boolean;
   id: number;
   skuCode: string;
   artista: string;
@@ -128,6 +129,8 @@ export type AnteprimaImport = {
   // Interno: valori Excel da memorizzare per sku (regola dei tre valori).
   valoriExcelDaSalvare: ScritturaValoriExcel[];
   skuNonToccatiCount: number;
+  // Sku "Sempre disponibile" presenti nel file: quantita' ignorata.
+  quantitaIgnorate: string[];
   righeLetteCount: number;
   senzaCodice: AssegnazioneRiga[];
 };
@@ -218,6 +221,7 @@ async function caricaContestoDb() {
       prezzoCatawiki: sku.prezzoCatawiki,
       riservaCatawiki: sku.riservaCatawiki,
       valoriExcel: sku.valoriExcel,
+      sempreDisponibile: sku.sempreDisponibile,
     })
     .from(sku);
   const mappaSku = new Map<string, SkuEsistente>(tuttiSku.map((s) => [s.skuCode, s]));
@@ -331,6 +335,7 @@ export async function calcolaAnteprima(
 
   const nuoviSku: OperazioneNuovoSku[] = [];
   const movimenti: OperazioneMovimento[] = [];
+  const quantitaIgnorate: string[] = [];
   const aggiornamenti: OperazioneAggiornamentoCampi[] = [];
 
   for (const [skuCode, righeSku] of perSku) {
@@ -398,7 +403,9 @@ export async function calcolaAnteprima(
 
     // Sku esistente: un movimento per ogni proprieta' presente in questo
     // import, se la quantita' Excel non coincide con quella gia' tracciata.
-    for (const r of righeSku) {
+    // "Sempre disponibile": la quantita' del file non conta, nessun movimento. Il resto si aggiorna come sempre.
+    if (esistente.sempreDisponibile) quantitaIgnorate.push(skuCode);
+    for (const r of esistente.sempreDisponibile ? [] : righeSku) {
       const attuale = mappaQuantita.get(`${esistente.id}:${r.foglio}`) ?? 0;
       const delta = r.quantita - attuale;
       if (delta !== 0) {
@@ -481,6 +488,7 @@ export async function calcolaAnteprima(
     rinominati,
     valoriExcelDaSalvare,
     skuNonToccatiCount,
+    quantitaIgnorate,
     righeLetteCount: righeConCodice.length + righeSenzaCodice.length,
     senzaCodice: assegnazioni,
   };

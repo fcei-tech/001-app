@@ -6,7 +6,7 @@
 import { sql } from "drizzle-orm";
 import { db } from "./index";
 import { vendutoApertoSql } from "./queries";
-import { batchLotti, batchPubblicazione, canali, movimentiMagazzino } from "./schema";
+import { batchLotti, batchPubblicazione, canali, movimentiMagazzino, sku } from "./schema";
 
 export type EsaurimentiLotti = {
   // id dei batch_lotti da segnare
@@ -28,6 +28,7 @@ export async function getEsaurimenti(): Promise<EsaurimentiLotti> {
       inner join ${batchPubblicazione} bp on bp.id = bl.batch_id
       inner join ${canali} c on c.id = bp.canale_id
       where bp.stato in ('confermato', 'pubblicato')
+        and not exists (select 1 from ${sku} sd where sd.id = bl.sku_id and sd.sempre_disponibile)
         and c.esclusivo = true
         and (bl.esito is null or bl.esito = 'in_asta' or ${vendutoApertoSql()})
         and (

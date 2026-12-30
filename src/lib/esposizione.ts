@@ -7,6 +7,7 @@
 // (CONFIG_GENERALE: qty_soglia_1_pezzo_max=4, qty_soglia_2_pezzi_min=5,
 // qty_soglia_2_pezzi_max=8, qty_soglia_3_pezzi_min=9).
 
+import { PEZZI_SEMPRE_DISPONIBILE } from "@/lib/sempre-disponibile";
 import { calcolaPrezzoShopify } from "@/lib/shopify-export";
 import { REGOLE_PREZZI_STANDARD, type FasciaQuantita, type RegolePrezzi } from "@/lib/regole-prezzi-config";
 
@@ -41,6 +42,21 @@ export function quantitaDaCaricare(
     if (f.fino === null || libero <= f.fino) return Math.min(f.pezzi, libero);
   }
   return QUANTITA_MASSIMA_VISIBILE;
+}
+
+// Libero e pezzi automatici di uno sku su un portale statico. "Sempre disponibile": la quantita' e le aste non
+// contano, si pubblicano sempre 3 pezzi (o la quantita' fissa del canale: Subito 1).
+export function pezziStatici(
+  s: { disponibile: number; impegnato: number; sempreDisponibile: boolean },
+  impostazioniCanale: unknown,
+  fasce: FasciaQuantita[]
+): { libero: number; automatica: number } {
+  if (s.sempreDisponibile) {
+    const libero = PEZZI_SEMPRE_DISPONIBILE;
+    return { libero, automatica: quantitaDaCaricare(libero, impostazioniCanale, [{ fino: null, pezzi: libero }] as FasciaQuantita[]) };
+  }
+  const libero = disponibileLibero(s.disponibile, s.impegnato);
+  return { libero, automatica: quantitaDaCaricare(libero, impostazioniCanale, fasce) };
 }
 
 // --- Prezzo per portale ------------------------------------------------------

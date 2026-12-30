@@ -50,7 +50,7 @@ export async function getNumeriPubblicazione(): Promise<Map<number, NumeriCanale
   ]);
 
   const disponibiliIds = new Set(
-    base.filter((s) => s.skuCode !== "IGNORA" && !s.bloccatoVendita && s.disponibile > 0).map((s) => s.id)
+    base.filter((s) => s.skuCode !== "IGNORA" && !s.bloccatoVendita && (s.disponibile > 0 || s.sempreDisponibile)).map((s) => s.id)
   );
   const risultato = new Map<number, NumeriCanale>();
 

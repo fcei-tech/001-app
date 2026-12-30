@@ -333,6 +333,11 @@ function AnteprimaVista({
           )}
           {valoriDaMemorizzare > 0 && <Badge variant="secondary">{valoriDaMemorizzare} sku: memorizzo i valori letti da Excel</Badge>}
           <Badge variant="secondary">{anteprima.skuNonToccatiCount} sku non toccati (assenti dal file)</Badge>
+          {anteprima.quantitaIgnorate.length > 0 && (
+            <Badge variant="secondary" title={anteprima.quantitaIgnorate.join(", ")}>
+              {anteprima.quantitaIgnorate.length} sku sempre disponibili: quantità del file ignorata
+            </Badge>
+          )}
           {erroriRighe.length > 0 && (
             <Badge variant="destructive">{erroriRighe.length} righe scartate</Badge>
           )}
