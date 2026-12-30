@@ -139,7 +139,7 @@ export async function getBatchPerCanale(canaleId: number) {
     // contaLottiConPrenotazione in src/lib/prenotazione-batch.ts, usato dai
     // controlli esterni cancella/cambia-stato) - dettaglio completo del
     // lotto (sku, override) resta in getBatch()
-    with: { lotti: { columns: { id: true, statoRiga: true, consegnatoAt: true, esito: true } } },
+    with: { lotti: { columns: { id: true, statoRiga: true, consegnatoAt: true, esito: true }, with: { sku: { columns: { skuCode: true } } } } },
   });
 }
 
@@ -196,7 +196,29 @@ export async function aggiungiLotti(
 // verifica lo stato del batch PRIMA di chiamare questa funzione - qui
 // nessun controllo di stato, e' una funzione di basso livello.
 export async function rimuoviLotto(batchLottoId: number) {
-  await db.delete(batchLotti).where(eq(batchLotti.id, batchLottoId));
+  await db.transaction(async (tx) => {
+    const lotti = await tx.select().from(batchLotti).where(eq(batchLotti.id, batchLottoId));
+    await rientraConsegnati(tx, lotti);
+    await tx.delete(batchLotti).where(eq(batchLotti.id, batchLottoId));
+  });
+}
+
+// Un lotto consegnato che viene cancellato riporta il pezzo al deposito di partenza
+// (2026-12-30): altrimenti resterebbe per sempre nel deposito della casa d'aste. Vale anche
+// per i venduti: l'import FP/CV scarica dal deposito aziendale, non da quello dell'asta.
+async function rientraConsegnati(
+  tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
+  lotti: { id: number; skuId: number; consegnaDettagli: unknown }[]
+) {
+  for (const l of lotti) {
+    const d = l.consegnaDettagli as ConsegnaDettagli | null;
+    if (!d) continue;
+    const comune = { skuId: l.skuId, proprietarioId: d.proprietarioId, causale: "rientro_asta_fisica", note: `Rientro lotto batch #${l.id}` };
+    await tx.insert(movimentiMagazzino).values([
+      { ...comune, ubicazioneId: d.ubicazioneDestinazioneId, quantitaDelta: -d.quantita },
+      { ...comune, ubicazioneId: d.ubicazioneOrigineId, quantitaDelta: d.quantita },
+    ]);
+  }
 }
 
 // Segna un lotto "candidato" (solo canali asta_fisica) come "accettato" -
@@ -605,6 +627,7 @@ export async function eliminaBatch(batchId: number) {
   if (!batch) throw new Error("Batch non trovato");
 
   await db.transaction(async (tx) => {
+    await rientraConsegnati(tx, await tx.select().from(batchLotti).where(eq(batchLotti.batchId, batchId)));
     await tx.delete(batchLotti).where(eq(batchLotti.batchId, batchId));
     await tx.delete(batchPubblicazione).where(eq(batchPubblicazione.id, batchId));
   });

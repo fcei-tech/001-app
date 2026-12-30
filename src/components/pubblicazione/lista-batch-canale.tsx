@@ -38,6 +38,7 @@ export type RigaBatch = {
   numeroLotti: number;
   numeroLottiConPrenotazione: number;
   numeroLottiConsegnati: number;
+  codiciConsegnati: string[];
   // Lotti di questo batch che impegnano piu' pezzi di quelli a Magazzino (ultimi caricati dello sku).
   lottiEsauriti: number;
   avvisoRegistroPortale: boolean;
@@ -209,6 +210,7 @@ export function ListaBatchCanale({
                       canaleId={canaleId}
                       numeroLottiConPrenotazione={r.numeroLottiConPrenotazione}
                       numeroLottiConsegnati={r.numeroLottiConsegnati}
+                      codiciConsegnati={r.codiciConsegnati}
                       avvisoRegistroPortale={r.avvisoRegistroPortale}
                     />
                   </div>
@@ -243,8 +245,8 @@ export function ListaBatchCanale({
           </DialogHeader>
           {lottiConsegnatiSelezionati > 0 && (
             <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
-              Attenzione: {lottiConsegnatiSelezionati} lott{lottiConsegnatiSelezionati === 1 ? "o risulta consegnato" : "i risultano consegnati"}. La
-              consegna resta nel Magazzino, ma non potrai più annullarla o registrarne il rientro da qui.
+              {lottiConsegnatiSelezionati === 1 ? "1 pezzo consegnato torna" : `${lottiConsegnatiSelezionati} pezzi consegnati tornano`} al
+              deposito di partenza: {righeSelezionate.flatMap((r) => r.codiciConsegnati).join(", ")}. I venduti li scarica poi l&apos;import FP/CV.
             </p>
           )}
           {batchRegistroPortale > 0 && (

@@ -77,6 +77,7 @@ export default async function CanalePubblicazionePage({
     numeroLotti: b.lotti.length,
     numeroLottiConPrenotazione: contaLottiConPrenotazione(b, canale),
     numeroLottiConsegnati: b.lotti.filter((l) => l.consegnatoAt !== null).length,
+    codiciConsegnati: b.lotti.filter((l) => l.consegnatoAt !== null).map((l) => l.sku.skuCode),
     lottiEsauriti: esaurimenti.perBatch.get(b.id) ?? 0,
     avvisoRegistroPortale: canale.tipo === "statico" && b.stato !== "bozza",
   }));

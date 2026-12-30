@@ -142,7 +142,7 @@ const COLONNE: DefinizioneColonna[] = [
   {
     id: "libero", etichetta: "Libero", defaultVisibile: true, allineaDestra: true, chiaveOrdinamento: "libero",
     render: (r) => {
-      if (r.sempreDisponibile && r.impegnato === 0) return <Badge variant="secondary">Sempre disp.</Badge>;
+      if (r.sempreDisponibile) return <Badge variant="secondary">Sempre disp.</Badge>;
       const libero = liberoPerLotti(r);
       return (
         <span

@@ -59,6 +59,8 @@ export type RigaMagazzino = {
   // Dettaglio strutturato dei saldi != 0 per proprietario e deposito.
   giacenze: GiacenzaRiga[];
   numeroFoto: number;
+  // Ha almeno una foto il cui file non esiste piu' su Shopify (controllo giornaliero).
+  fotoPerse?: boolean;
   // Quanto di quantitaDisponibile e' gia' bloccato su un altro batch
   // CONFERMATO su un canale ESCLUSIVO (vedi impegnatoSql sotto) - disponibile
   // reale = quantitaDisponibile - impegnato. Spostato qui da
@@ -607,7 +609,7 @@ export async function getSkuSelezionabiliPerBatch(
   const righe = await getMagazzino({ ...filtriMagazzino, bloccato: "no", disponibilita: "disponibile", ancheSempreDisponibili: true });
   let risultato = righe.filter((r) => r.skuCode !== "IGNORA");
   if (soloDisponibileReale) risultato = risultato.filter((r) => liberoPerLotti(r) > 0);
-  if (pezziLiberiMin != null) risultato = risultato.filter((r) => (r.sempreDisponibile ? r.impegnato === 0 : liberoPerLotti(r) >= pezziLiberiMin));
+  if (pezziLiberiMin != null) risultato = risultato.filter((r) => (r.sempreDisponibile || liberoPerLotti(r) >= pezziLiberiMin));
   return risultato;
 }
 

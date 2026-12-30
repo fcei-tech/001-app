@@ -6,13 +6,15 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
 import { getMagazzino } from "@/db/queries";
 import { calcolaControlli } from "@/lib/controllo-dati";
+import { getPezziRimastiFuori } from "@/db/rimasti-fuori-queries";
+import { riportaInDepositoAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 
 const ANTEPRIMA = 12;
 
 export default async function ControlloDatiPage() {
-  const [righe, regole] = await Promise.all([getMagazzino(), getRegolePrezzi()]);
+  const [righe, regole, rimasti] = await Promise.all([getMagazzino(), getRegolePrezzi(), getPezziRimastiFuori()]);
   const controlli = calcolaControlli(righe, regole.sogliaMinimaCatawiki);
   const daSistemare = controlli.filter((c) => c.righe.length > 0).length;
 
@@ -42,6 +44,40 @@ export default async function ControlloDatiPage() {
           </span>
         )}
       </p>
+
+      {rimasti.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              Pezzi rimasti fuori da batch eliminati <Badge variant="warning">{rimasti.length}</Badge>
+            </CardTitle>
+            <CardDescription>
+              Consegnati a un&apos;asta con un lotto che non esiste più. Riportali in deposito se sono tornati o venduti (i venduti li scarica
+              l&apos;import FP/CV). Lascia quelli ancora fisicamente fuori.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="divide-y text-sm">
+              {rimasti.map((r) => (
+                <li key={`${r.lottoId}:${r.skuId}:${r.proprietarioId}`} className="flex flex-wrap items-center gap-x-3 py-1.5">
+                  <Link href={`/magazzino/${r.skuId}`} className="font-mono text-xs hover:underline">{r.skuCode}</Link>
+                  <span>{r.opera}</span>
+                  <span className="text-xs text-muted-foreground">{r.quantita} in {r.deposito}</span>
+                  <form action={riportaInDepositoAction} className="ml-auto">
+                    <input type="hidden" name="lottoId" value={r.lottoId} />
+                    <Button type="submit" size="sm" variant="secondary">Riporta in deposito</Button>
+                  </form>
+                </li>
+              ))}
+            </ul>
+            {rimasti.length > 1 && (
+              <form action={riportaInDepositoAction} className="mt-3">
+                <Button type="submit" size="sm">Riporta tutti ({rimasti.length})</Button>
+              </form>
+            )}
+          </CardContent>
+        </Card>
+      )}
 
       {controlli.map((c) => (
         <Card key={c.id}>

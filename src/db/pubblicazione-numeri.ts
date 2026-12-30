@@ -1,11 +1,13 @@
 import { and, eq } from "drizzle-orm";
 import { db } from "./index";
-import { batchLotti, batchPubblicazione, canali, esposizioneCanale, sku } from "./schema";
+import { batchLotti, batchPubblicazione, bloccoSkuCanale, canali, esposizioneCanale, fotoSku, sku } from "./schema";
+import { getRegolePrezzi } from "./impostazioni-app-queries";
+import { pezziStatici, prezzoPerPortale } from "@/lib/esposizione";
 import { getBaseSku } from "./esposizione-queries";
 import { convertiOverride, statoLottoIniziale } from "@/lib/batch-conversione";
 
 // Numeri per i tasti della pagina Pubblicazione (calcolo live).
-// Portali statici: esposti (pezzi online sul portale) su disponibili (giacenza > 0, non bloccati).
+// Portali statici: esposti (sku online sul portale) su disponibili (quelli che li' si possono avere).
 // Aste: costo (valore di carico) e riserva dei lotti che sono DAVVERO alla casa:
 // online = batch 'Inviato' (stato pubblicato); fisiche = lotti 'Consegnati' (consegnatoAt).
 // Chi e' solo in preparazione/pronto/accettato ma non ancora partito non conta.
@@ -19,7 +21,7 @@ function num(v: unknown): number {
 }
 
 export async function getNumeriPubblicazione(): Promise<Map<number, NumeriCanale>> {
-  const [elenco, base, esposti, lotti, batchi] = await Promise.all([
+  const [elenco, base, esposti, lotti, batchi, blocchi, foto, regole] = await Promise.all([
     db.select().from(canali).where(eq(canali.attivo, true)),
     getBaseSku(),
     db.select().from(esposizioneCanale).where(eq(esposizioneCanale.inVetrina, true)),
@@ -47,17 +49,34 @@ export async function getNumeriPubblicazione(): Promise<Map<number, NumeriCanale
     // solo sulle aste, dove ha senso parlare di "quanti batch", non sui
     // portali statici (richiesta cliente 2026-11-25).
     db.select({ canaleId: batchPubblicazione.canaleId, stato: batchPubblicazione.stato }).from(batchPubblicazione),
+    db.select().from(bloccoSkuCanale),
+    db.selectDistinct({ skuId: fotoSku.skuId }).from(fotoSku),
+    getRegolePrezzi(),
   ]);
 
-  const disponibiliIds = new Set(
-    base.filter((s) => s.skuCode !== "IGNORA" && !s.bloccatoVendita && (s.disponibile > 0 || s.sempreDisponibile)).map((s) => s.id)
-  );
+  const skuConFoto = new Set(foto.map((f) => f.skuId));
+  const bloccati = new Set(blocchi.map((b) => `${b.skuId}:${b.canaleId}`));
+  const vendibili = base.filter((s) => s.skuCode !== "IGNORA" && !s.bloccatoVendita);
   const risultato = new Map<number, NumeriCanale>();
 
   for (const c of elenco) {
     if (c.tipo === "statico") {
-      const n = esposti.filter((e) => e.canaleId === c.id && e.quantitaCaricata > 0 && disponibiliIds.has(e.skuId)).length;
-      risultato.set(c.id, { tipo: "vetrina", esposti: n, disponibili: disponibiliIds.size });
+      // Disponibili = solo cio' che si puo' davvero avere su QUESTO portale: non bloccato,
+      // con pezzi, e gia' online oppure completo (foto e prezzo del portale).
+      const registro = new Map(esposti.filter((e) => e.canaleId === c.id).map((e) => [e.skuId, e]));
+      let disponibili = 0;
+      let online = 0;
+      for (const s of vendibili) {
+        if (bloccati.has(`${s.id}:${c.id}`)) continue;
+        if (pezziStatici(s, c.impostazioni, regole.fasceQuantita).libero <= 0) continue;
+        const reg = registro.get(s.id);
+        const giaOnline = (reg?.quantitaCaricata ?? 0) > 0;
+        const haFoto = skuConFoto.has(s.id) || (c.nome === "Shopify" && Boolean(reg?.idPortale));
+        if (!giaOnline && !(haFoto && prezzoPerPortale(c.nome, s, regole) !== null)) continue;
+        disponibili += 1;
+        if (giaOnline) online += 1;
+      }
+      risultato.set(c.id, { tipo: "vetrina", esposti: online, disponibili });
     } else {
       risultato.set(c.id, { tipo: "asta", lotti: 0, costo: 0, riserva: 0, costoMancanti: 0, batch: 0 });
     }

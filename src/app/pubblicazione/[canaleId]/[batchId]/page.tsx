@@ -534,6 +534,7 @@ export default async function BatchPubblicazionePage({
               nome={batch.nome}
               numeroLottiConPrenotazione={numeroLottiConPrenotazione}
               numeroLottiConsegnati={batch.lotti.filter((l) => l.consegnatoAt !== null).length}
+              codiciConsegnati={batch.lotti.filter((l) => l.consegnatoAt !== null).map((l) => l.sku.skuCode)}
               avvisoRegistroPortale={batch.canale.tipo === "statico" && batch.stato !== "bozza"}
               mostraCambioStato={!(isCatawiki || batch.canale.nome === "Bidspirit" || batch.canale.tipo === "asta_fisica")}
               tipoCanale={batch.canale.tipo}

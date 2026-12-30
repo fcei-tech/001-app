@@ -26,6 +26,7 @@ type PropsDialog = {
   canaleId: number;
   numeroLottiConPrenotazione?: number;
   numeroLottiConsegnati?: number;
+  codiciConsegnati?: string[];
   avvisoRegistroPortale?: boolean;
   aperto: boolean;
   onAperto: (v: boolean) => void;
@@ -38,6 +39,7 @@ export function EliminaBatchDialog({
   canaleId,
   numeroLottiConPrenotazione = 0,
   numeroLottiConsegnati = 0,
+  codiciConsegnati = [],
   avvisoRegistroPortale = false,
   aperto,
   onAperto,
@@ -68,9 +70,8 @@ export function EliminaBatchDialog({
           </DialogHeader>
           {numeroLottiConsegnati > 0 && (
             <p className="rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
-              Attenzione: {numeroLottiConsegnati} lott{numeroLottiConsegnati === 1 ? "o risulta consegnato" : "i risultano consegnati"}. La
-              consegna resta nel Magazzino (i pezzi restano dove sono stati spostati) ma, eliminando il batch, non potrai più annullarla o
-              registrarne il rientro da qui.
+              {numeroLottiConsegnati === 1 ? "1 pezzo consegnato torna" : `${numeroLottiConsegnati} pezzi consegnati tornano`} al deposito di
+              partenza{codiciConsegnati.length > 0 ? `: ${codiciConsegnati.join(", ")}` : ""}. I venduti li scarica poi l&apos;import FP/CV.
             </p>
           )}
           {avvisoRegistroPortale && (

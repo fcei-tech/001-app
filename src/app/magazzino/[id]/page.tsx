@@ -12,6 +12,7 @@ import { MovimentoForm } from "./movimento-form";
 import { GiacenzaSku } from "./giacenza-sku";
 import { etichettaCausale } from "@/lib/giacenza";
 import { FotoForm } from "./foto-form";
+import { fotoRidotta } from "@/lib/foto-url";
 import { SchedaSkuForm } from "./scheda-form";
 import { ValoriExcel } from "./valori-excel";
 import { PortaliSku } from "./portali-sku";
@@ -117,7 +118,7 @@ export default async function ModificaSkuPage({
             <CardDescription>Situazione sui portali statici. &quot;Ritira da qui&quot; toglie questo sku dal portale finché non lo rimetti in vendita.</CardDescription>
           </CardHeader>
           <CardContent>
-            <PortaliSku skuId={item.id} stato={statoPortali} />
+            <PortaliSku skuId={item.id} stato={statoPortali} bloccatoGenerale={item.bloccatoVendita} />
           </CardContent>
         </Card>
 
@@ -132,7 +133,7 @@ export default async function ModificaSkuPage({
                 {foto.map((f, i) => (
                   <div key={f.id} className="relative">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={f.url} alt="" className="size-24 rounded-md border object-cover" />
+                    <img src={fotoRidotta(f.url, 300)} alt="" className="size-24 rounded-md border object-cover" />
                     {i === 0 && (
                       <span className="absolute left-1 top-1 rounded bg-background/90 px-1.5 py-0.5 text-[10px] font-medium">copertina</span>
                     )}

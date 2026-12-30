@@ -1,4 +1,6 @@
 import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
+import { getSkuConFotoPerse, getUltimoControlloFoto } from "@/db/foto-perse-queries";
+import { ControlloFotoPerse } from "@/components/magazzino/controllo-foto-perse";
 import { getCampiPersonalizzati } from "@/db/campi-personalizzati-queries";
 import { Header } from "@/components/header";
 import { getMagazzino, getSupportiPresenti, getProprietariAttivi, getTipiOggetto, getUbicazioniAttive, type ColonnaOrdinabile } from "@/db/queries";
@@ -33,6 +35,7 @@ type SearchParams = {
   bloccato?: string;
   disponibilita?: string;
   senzafoto?: string;
+  fotoperse?: string;
   skueliminato?: string;
   ordina?: string;
   direzione?: string;
@@ -70,6 +73,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const bloccato = sp.bloccato === "si" || sp.bloccato === "no" ? sp.bloccato : undefined;
   const disponibilita = sp.disponibilita === "disponibile" || sp.disponibilita === "esaurito" ? sp.disponibilita : undefined;
   const senzaFoto = sp.senzafoto === "si";
+  const soloFotoPerse = sp.fotoperse === "si";
   const soloDatiMancanti = sp.mancanti === "si";
   const tagIds = leggiTagParam(sp.tag);
   const escludiTagIds = leggiTagParam(sp.notag);
@@ -79,7 +83,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const valoreCaricoMin = numeroParam(sp.valoreCaricoMin);
   const valoreCaricoMax = numeroParam(sp.valoreCaricoMax);
 
-  const filtriAttivi = Boolean(q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || supporti.length > 0 || valoreCaricoMin != null || valoreCaricoMax != null);
+  const filtriAttivi = Boolean(soloFotoPerse || q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || supporti.length > 0 || valoreCaricoMin != null || valoreCaricoMax != null);
 
   const regolePrezzi = await getRegolePrezzi();
   const campiPersonalizzati = await getCampiPersonalizzati();
@@ -96,6 +100,11 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
     filtriAttivi ? getMagazzino({}) : Promise.resolve(null),
     getSupportiPresenti(),
   ]);
+  const conFotoPerse = await getSkuConFotoPerse(await getUltimoControlloFoto());
+  const righeConFoto = righe
+    .map((r) => ({ ...r, fotoPerse: conFotoPerse.has(r.id) }))
+    .filter((r) => !soloFotoPerse || r.fotoPerse);
+
   const testata = calcolaTestata(
     righeTutte ?? righe,
     new Set(proprietari.filter((p) => p.contaValoreAziendale).map((p) => p.id)),
@@ -106,6 +115,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const base = righeTutte ?? righe;
   const conteggi = {
     senzaFoto: base.filter((r) => r.numeroFoto === 0).length,
+    fotoPerse: base.filter((r) => conFotoPerse.has(r.id)).length,
     mancanti: base.filter((r) => campiMancanti(r, regolePrezzi.sogliaMinimaCatawiki).length > 0).length,
     bloccati: base.filter((r) => r.bloccatoVendita).length,
   };
@@ -120,15 +130,17 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
         <div className="mb-5 flex flex-wrap items-end justify-between gap-4">
           <div className="flex flex-col gap-1">
             <h1 className="text-xl font-semibold tracking-tight">Magazzino</h1>
-            <p className="text-sm text-muted-foreground">{righe.length} sku {filtriAttivi ? "con questi filtri" : "totali"}</p>
+            <p className="text-sm text-muted-foreground">{righeConFoto.length} sku {filtriAttivi ? "con questi filtri" : "totali"}</p>
           </div>
           <CodiciSku prossimo={prossimoLibero} blocchi={blocchiCodici} dimensioneStandard={DIMENSIONE_BLOCCO_STANDARD} />
         </div>
 
         <TestataMagazzino dati={testata} />
 
+        <ControlloFotoPerse />
+
         <VistaMagazzino
-          righe={righe}
+          righe={righeConFoto}
           conteggi={conteggi}
           canaliStatici={canaliStatici.map((c) => ({ id: c.id, nome: c.nome }))}
           tagDisponibili={tagDisponibili}
@@ -148,6 +160,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
             bloccato: bloccato ?? "tutti",
             disponibilita: disponibilita ?? "tutti",
             senzafoto: senzaFoto ? "si" : "no",
+            fotoperse: soloFotoPerse ? "si" : "no",
             mancanti: soloDatiMancanti ? "si" : "no",
             tag: tagIds.join(","),
             notag: escludiTagIds.join(","),

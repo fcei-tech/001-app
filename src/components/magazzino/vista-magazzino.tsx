@@ -21,7 +21,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableEmpty } from "@/components/ui/table-empty";
-import { Columns3, Download, X, ArrowUp, ArrowDown, ArrowUpDown, Undo2, RotateCcw, TriangleAlert, CircleAlert, Check, Lock, LockOpen, Pencil, Ellipsis, Warehouse, ChevronDown, ChevronUp } from "lucide-react";
+import { Columns3, Download, X, ArrowUp, ArrowDown, ArrowUpDown, Undo2, RotateCcw, TriangleAlert, CircleAlert, Check, Lock, LockOpen, Pencil, Ellipsis, Warehouse, ChevronDown, ChevronUp, ImageOff } from "lucide-react";
 import type { RigaMagazzino, ColonnaOrdinabile } from "@/db/queries";
 import { aggiornaCampiSkuInline, campoPersonalizzatoInBloccoAction, ripristinaCampoPersonalizzatoInBloccoAction, spostaSkuInDeposito, correggiQuantita, annullaMovimenti, annullaMovimentiMultipli, togliDalRegistro } from "@/app/magazzino/actions";
 import { CasellaRegistro } from "@/components/magazzino/casella-registro";
@@ -246,7 +246,7 @@ export function giacenzaNegativa(r: RigaMagazzino) {
 function CellaDati({ r, ctx }: { r: RigaMagazzino; ctx: RenderCtx }) {
   const mancanti = campiMancanti(r, ctx.sogliaCatawiki);
   const negative = giacenzaNegativa(r);
-  if (mancanti.length === 0 && negative.length === 0) {
+  if (mancanti.length === 0 && negative.length === 0 && !r.fotoPerse) {
     return <Check className="size-4 text-muted-foreground/60" aria-label="Dati a posto" />;
   }
   const dePortale = mancanti.filter((m) => m === "prezzoEbay" || m === "prezzoCatawiki");
@@ -266,6 +266,17 @@ function CellaDati({ r, ctx }: { r: RigaMagazzino; ctx: RenderCtx }) {
           aria-label="Giacenza negativa: correggi la quantità"
         >
           <TriangleAlert className="size-4" />
+        </button>
+      )}
+      {r.fotoPerse && (
+        <button
+          type="button"
+          onClick={() => ctx.apriScheda(r, "foto")}
+          title="Foto persa: il file non esiste più su Shopify. Clic per ricaricarla."
+          aria-label="Foto persa"
+          className="rounded p-0.5 text-destructive hover:bg-destructive/10"
+        >
+          <ImageOff className="size-4" />
         </button>
       )}
       {dePortale.map((m) => (
@@ -558,6 +569,7 @@ export type FiltriIniziali = {
   bloccato: string;
   disponibilita: string;
   senzafoto: string;
+  fotoperse: string;
   // "Solo con dati mancanti" (2026-09-29) - vedi colonna "datiMancanti" sopra.
   mancanti: string;
   // Tag scelti come filtro: id separati da virgola ("" = nessuno).
@@ -591,7 +603,7 @@ export function VistaMagazzino({
   sogliaCatawiki: number;
   tagDisponibili: TagBreve[];
   supportiPresenti: string[];
-  conteggi: { senzaFoto: number; mancanti: number; bloccati: number };
+  conteggi: { senzaFoto: number; fotoPerse: number; mancanti: number; bloccati: number };
   canaliStatici: { id: number; nome: string }[];
   righe: RigaMagazzino[];
   tipi: { id: number; nome: string }[];
@@ -870,6 +882,7 @@ export function VistaMagazzino({
     if (f.bloccato !== "tutti") params.set("bloccato", f.bloccato);
     if (f.disponibilita !== "tutti") params.set("disponibilita", f.disponibilita);
     if (f.senzafoto === "si") params.set("senzafoto", "si");
+    if (f.fotoperse === "si") params.set("fotoperse", "si");
     if (f.mancanti === "si") params.set("mancanti", "si");
     if (f.tag) params.set("tag", f.tag);
     if (f.notag) params.set("notag", f.notag);
@@ -894,7 +907,7 @@ export function VistaMagazzino({
   // "Azzera tutto" toglie tutti i filtri (ricerca compresa); l'ordinamento ha
   // la sua voce "Togli l'ordinamento" nel menu Ordina.
   function azzeraFiltri() {
-    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", mancanti: "no", tag: "", notag: "", supporto: "", valoreCaricoMin: "", valoreCaricoMax: "" };
+    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", fotoperse: "no", mancanti: "no", tag: "", notag: "", supporto: "", valoreCaricoMin: "", valoreCaricoMax: "" };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
   }
@@ -1073,6 +1086,7 @@ export function VistaMagazzino({
   if (filtri.bloccato !== "tutti") chips.push({ id: "bloccato", etichetta: "Bloccato", valore: filtri.bloccato === "si" ? "Sì" : "No", rimuovi: () => cambia({ bloccato: "tutti" }) });
   if (filtri.supporto) chips.push({ id: "supporto", etichetta: "Supporto", valore: leggiSupportoParam(filtri.supporto).map(etichettaSupporto).join(", "), rimuovi: () => cambia({ supporto: "" }) });
   if (filtri.senzafoto === "si") chips.push({ id: "senzafoto", etichetta: "Foto", valore: "Senza foto", rimuovi: () => cambia({ senzafoto: "no" }) });
+  if (filtri.fotoperse === "si") chips.push({ id: "fotoperse", etichetta: "Foto", valore: "Foto perse", rimuovi: () => cambia({ fotoperse: "no" }) });
   if (filtri.mancanti === "si") chips.push({ id: "mancanti", etichetta: "Dati mancanti", valore: "Sì", rimuovi: () => cambia({ mancanti: "no" }) });
   if (filtri.valoreCaricoMin || filtri.valoreCaricoMax) chips.push({ id: "valoreCarico", etichetta: "Valore di carico", valore: `${filtri.valoreCaricoMin || "…"} – ${filtri.valoreCaricoMax || "…"}`, rimuovi: () => cambia({ valoreCaricoMin: "", valoreCaricoMax: "" }) });
   for (const t of tagDisponibili.filter((x) => leggiTagParam(filtri.tag).includes(x.id))) {
@@ -1173,6 +1187,7 @@ export function VistaMagazzino({
         veloci={
           <>
             <Scorciatoia attiva={filtri.senzafoto === "si"} punto="bg-warning" conteggio={conteggi.senzaFoto} onClick={() => cambia({ senzafoto: filtri.senzafoto === "si" ? "no" : "si" })} titolo="Sku senza nessuna foto">Senza foto</Scorciatoia>
+            <Scorciatoia attiva={filtri.fotoperse === "si"} punto="bg-destructive" conteggio={conteggi.fotoPerse} onClick={() => cambia({ fotoperse: filtri.fotoperse === "si" ? "no" : "si" })} titolo="Sku con una foto il cui file non esiste piu' su Shopify">Foto perse</Scorciatoia>
             <Scorciatoia attiva={filtri.mancanti === "si"} punto="bg-warning" conteggio={conteggi.mancanti} onClick={() => cambia({ mancanti: filtri.mancanti === "si" ? "no" : "si" })} titolo="Sku a cui manca qualcosa per la pubblicazione">Dati mancanti</Scorciatoia>
             <Scorciatoia attiva={filtri.bloccato === "si"} punto="bg-destructive" conteggio={conteggi.bloccati} onClick={() => cambia({ bloccato: filtri.bloccato === "si" ? "tutti" : "si" })} titolo="Sku bloccati alla vendita">Bloccati</Scorciatoia>
           </>

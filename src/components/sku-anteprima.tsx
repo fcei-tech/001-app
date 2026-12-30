@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ImageOff } from "lucide-react";
 import { primaFotoSkuAction } from "@/app/magazzino/anteprima-actions";
+import { fotoRidotta } from "@/lib/foto-url";
 
 // Anteprima della prima foto di uno sku al passaggio del mouse sul codice (2026-12-23).
 // Solo la foto, niente scritte. Mentre la foto arriva si vede un riquadro grigio che pulsa;
@@ -25,9 +26,9 @@ async function caricaFoto(skuId: number): Promise<string | null> {
   // Scarica davvero l'immagine prima di mostrarla: se non e' raggiungibile diventa "Foto mancante".
   return new Promise<string | null>((resolve) => {
     const img = new Image();
-    img.onload = () => resolve(url);
+    img.onload = () => resolve(img.src);
     img.onerror = () => resolve(null);
-    img.src = url;
+    img.src = fotoRidotta(url, 600);
   });
 }
 

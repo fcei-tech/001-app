@@ -243,13 +243,13 @@ export function SchedaSkuForm({
                 Sempre disponibile
               </label>
               <p className="pl-6 text-xs text-muted-foreground">
-                Si pubblica anche a 0 pezzi: 3 pezzi su Shopify ed eBay, un lotto alla volta nelle aste. L&apos;import FP/CV ne ignora la
+                Si pubblica anche a 0 pezzi: 3 pezzi su Shopify ed eBay, nelle aste entra sempre, anche se ha già un lotto in coda. L&apos;import FP/CV ne ignora la
                 quantità.
               </p>
             </div>
 
             <label className="flex items-center gap-2 text-sm">
-              <Checkbox name="bloccatoVendita" defaultChecked={item.bloccatoVendita} onCheckedChange={() => setModificato(true)} />
+              <Checkbox key={String(item.bloccatoVendita)} name="bloccatoVendita" defaultChecked={item.bloccatoVendita} onCheckedChange={() => setModificato(true)} />
               Bloccato per la vendita (escluso da tutti i portali)
             </label>
 

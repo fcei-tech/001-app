@@ -34,6 +34,7 @@ export function MenuAzioniBatch({
   nome,
   numeroLottiConPrenotazione,
   numeroLottiConsegnati,
+  codiciConsegnati,
   avvisoRegistroPortale,
   tipoCanale,
   destinazioni,
@@ -45,6 +46,7 @@ export function MenuAzioniBatch({
   nome: string | null;
   numeroLottiConPrenotazione: number;
   numeroLottiConsegnati: number;
+  codiciConsegnati: string[];
   avvisoRegistroPortale: boolean;
   tipoCanale: string;
   destinazioni: { id: number; nome: string; tipo: string }[];
@@ -219,6 +221,7 @@ export function MenuAzioniBatch({
         canaleId={canaleId}
         numeroLottiConPrenotazione={numeroLottiConPrenotazione}
         numeroLottiConsegnati={numeroLottiConsegnati}
+        codiciConsegnati={codiciConsegnati}
         avvisoRegistroPortale={avvisoRegistroPortale}
         aperto={eliminaAperto}
         onAperto={setEliminaAperto}

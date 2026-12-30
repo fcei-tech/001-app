@@ -263,3 +263,58 @@ export async function caricaFotoSuShopify(
 
   throw new Error("Timeout in attesa che Shopify finisca di processare l'immagine");
 }
+
+const QUERY_FILES = /* GraphQL */ `
+  query elencoFile($after: String) {
+    files(first: 250, after: $after) {
+      nodes {
+        ... on MediaImage {
+          image {
+            url
+          }
+        }
+        ... on GenericFile {
+          url
+        }
+      }
+      pageInfo {
+        hasNextPage
+        endCursor
+      }
+    }
+  }
+`;
+
+// Shopify limita le richieste ravvicinate: in quel caso si aspetta e si riprova.
+async function conAttesa<T>(chiamata: () => Promise<T>): Promise<T> {
+  for (let tentativo = 0; ; tentativo++) {
+    try {
+      return await chiamata();
+    } catch (e) {
+      if (tentativo >= 10 || !String(e).includes("THROTTLED")) throw e;
+      await new Promise((r) => setTimeout(r, 3000));
+    }
+  }
+}
+
+// Indirizzi di tutti i file presenti su Shopify (solo lettura), per cercare le foto perse.
+// Se una pagina fallisce lancia un errore: mai un elenco a meta'.
+export async function elencoFotoShopify(): Promise<string[]> {
+  const url: string[] = [];
+  let after: string | null = null;
+  for (let pagina = 0; pagina < 200; pagina++) {
+    const dati: {
+      files: {
+        nodes: { image?: { url: string } | null; url?: string | null }[];
+        pageInfo: { hasNextPage: boolean; endCursor: string | null };
+      };
+    } = await conAttesa(() => graphql(QUERY_FILES, { after }));
+    for (const n of dati.files.nodes) {
+      const u = n.image?.url ?? n.url;
+      if (u) url.push(u);
+    }
+    if (!dati.files.pageInfo.hasNextPage) return url;
+    after = dati.files.pageInfo.endCursor;
+  }
+  throw new Error("Troppi file su Shopify: elenco non completo.");
+}
