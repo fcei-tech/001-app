@@ -21,7 +21,7 @@ import {
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { TableEmpty } from "@/components/ui/table-empty";
-import { Columns3, Download, X, ArrowUp, ArrowDown, ArrowUpDown, Undo2, RotateCcw, TriangleAlert, CircleAlert, Check, Lock, LockOpen, Pencil, Ellipsis, Warehouse, ChevronDown, ChevronUp, ImageOff } from "lucide-react";
+import { Columns3, Download, X, ArrowUp, ArrowDown, ArrowUpDown, Undo2, RotateCcw, TriangleAlert, Check, Lock, LockOpen, Pencil, Ellipsis, Warehouse, ChevronDown, ChevronUp, ImageOff, Image as ImageIcon } from "lucide-react";
 import type { RigaMagazzino, ColonnaOrdinabile } from "@/db/queries";
 import { aggiornaCampiSkuInline, campoPersonalizzatoInBloccoAction, ripristinaCampoPersonalizzatoInBloccoAction, spostaSkuInDeposito, correggiQuantita, annullaMovimenti, annullaMovimentiMultipli, togliDalRegistro } from "@/app/magazzino/actions";
 import { CasellaRegistro } from "@/components/magazzino/casella-registro";
@@ -235,8 +235,8 @@ function IntestazioneOrdinabile({
 }
 
 // Colonna "Dati": cosa manca allo sku, con il clic che porta alla cella giusta.
-//  - pallino col colore del portale = dato proprio di quel portale (prezzo eBay, prezzo Catawiki)
-//  - icona ambra = dato generico (anno, foto)
+//  - pallino col colore del portale = dato che serve a quel portale (prezzo eBay; prezzo Catawiki e anno)
+//  - immagine grigia = foto mai assegnata; immagine barrata rossa = foto persa
 //  - triangolo rosso = giacenza negativa (clic: finestra Correggi quantita')
 //  - spunta grigia = tutto a posto
 export function giacenzaNegativa(r: RigaMagazzino) {
@@ -249,12 +249,11 @@ function CellaDati({ r, ctx }: { r: RigaMagazzino; ctx: RenderCtx }) {
   if (mancanti.length === 0 && negative.length === 0 && !r.fotoPerse) {
     return <Check className="size-4 text-muted-foreground/60" aria-label="Dati a posto" />;
   }
-  const dePortale = mancanti.filter((m) => m === "prezzoEbay" || m === "prezzoCatawiki");
-  const generici = mancanti.filter((m) => m === "anno" || m === "foto");
-  const vai = (m: "prezzoEbay" | "prezzoCatawiki" | "anno" | "foto") => {
-    if (m === "foto") ctx.apriScheda(r, "foto");
-    else ctx.vaiAllaCella(r, m);
-  };
+  // Un pallino per portale. L'anno sta su Catawiki, che senza anno scarta il lotto.
+  const perPortale = [
+    { portale: "eBay", campi: mancanti.filter((m) => m === "prezzoEbay") },
+    { portale: "Catawiki", campi: mancanti.filter((m) => m === "prezzoCatawiki" || m === "anno") },
+  ].filter((p) => p.campi.length > 0);
   return (
     <span className="inline-flex items-center gap-1.5">
       {negative.length > 0 && (
@@ -279,46 +278,29 @@ function CellaDati({ r, ctx }: { r: RigaMagazzino; ctx: RenderCtx }) {
           <ImageOff className="size-4" />
         </button>
       )}
-      {dePortale.map((m) => (
+      {mancanti.includes("foto") && !r.fotoPerse && (
         <button
-          key={m}
           type="button"
-          onClick={() => vai(m)}
-          title={`${spiegazioneCampoMancante(m, ctx.sogliaCatawiki)} — clic per correggere`}
-          aria-label={ETICHETTA_CAMPO_MANCANTE[m]}
+          onClick={() => ctx.apriScheda(r, "foto")}
+          title="Senza foto: nessuna foto assegnata. Clic per aggiungerla."
+          aria-label="Senza foto"
+          className="rounded p-0.5 text-muted-foreground hover:bg-muted"
+        >
+          <ImageIcon className="size-4" />
+        </button>
+      )}
+      {perPortale.map((p) => (
+        <button
+          key={p.portale}
+          type="button"
+          onClick={() => ctx.vaiAllaCella(r, p.campi[0] as "prezzoEbay" | "prezzoCatawiki" | "anno")}
+          title={`${p.campi.map((m) => spiegazioneCampoMancante(m, ctx.sogliaCatawiki)).join(" · ")} — clic per correggere`}
+          aria-label={p.campi.map((m) => ETICHETTA_CAMPO_MANCANTE[m]).join(", ")}
           className="rounded-full p-1 hover:bg-muted"
         >
-          <span className="block size-2.5 rounded-full" style={{ backgroundColor: coloreCanale(m === "prezzoEbay" ? "eBay" : "Catawiki") }} />
+          <span className="block size-2.5 rounded-full" style={{ backgroundColor: coloreCanale(p.portale) }} />
         </button>
       ))}
-      {generici.length === 1 && (
-        <button
-          type="button"
-          onClick={() => vai(generici[0])}
-          title={`${spiegazioneCampoMancante(generici[0], ctx.sogliaCatawiki)} — clic per correggere`}
-          aria-label={ETICHETTA_CAMPO_MANCANTE[generici[0]]}
-          className="rounded p-0.5 text-warning hover:bg-warning/10"
-        >
-          <CircleAlert className="size-4" />
-        </button>
-      )}
-      {generici.length > 1 && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button type="button" title="Dati mancanti" aria-label="Dati mancanti" className="inline-flex items-center gap-0.5 rounded p-0.5 text-warning hover:bg-warning/10">
-              <CircleAlert className="size-4" />
-              <span className="text-xs tabular-nums">{generici.length}</span>
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            {generici.map((m) => (
-              <DropdownMenuItem key={m} onSelect={() => vai(m)}>
-                {ETICHETTA_CAMPO_MANCANTE[m]}
-              </DropdownMenuItem>
-            ))}
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
     </span>
   );
 }

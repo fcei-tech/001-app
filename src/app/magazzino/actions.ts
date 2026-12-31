@@ -14,6 +14,7 @@ import { assegnaTag, getTagBrevi, suggerisciTagIdsPerArtista } from "@/db/tag-qu
 import { MASSIMO_FAMIGLIE, suggerisciDaTesto } from "@/lib/famiglie-suggerimenti";
 import { CAUSALE_CORREZIONE, CAUSALE_MODIFICA } from "@/lib/giacenza";
 import { caricaFotoSuShopify } from "@/lib/shopify";
+import { togliBlocchiPortale } from "@/db/blocchi-portale-queries";
 import type {
   CampoEditabileInline,
   PrecedentiModificaInline,
@@ -292,6 +293,8 @@ export async function modificaSku(formData: FormData) {
   }
   if (Object.keys(personalizzati).length > 0) await impostaValoriSku(id, personalizzati);
 
+  const [primaDelSalvataggio] = await db.select({ bloccato: sku.bloccatoVendita }).from(sku).where(eq(sku.id, id));
+
   await db
     .update(sku)
     .set({
@@ -318,6 +321,9 @@ export async function modificaSku(formData: FormData) {
       updatedAt: new Date(),
     })
     .where(eq(sku.id, id));
+  if (primaDelSalvataggio?.bloccato && formData.get("bloccatoVendita") !== "on") {
+    await db.transaction((tx) => togliBlocchiPortale(tx, id));
+  }
 
   revalidatePath("/");
   revalidatePath(`/magazzino/${id}`);
@@ -551,6 +557,9 @@ export async function aggiornaCampiSkuInline(
 
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       await tx.update(sku).set({ ...(campiValidati as any), updatedAt: new Date() }).where(eq(sku.id, voce.id));
+      // Aprire il lucchetto rimette in vendita ovunque (2026-12-31).
+      const primaBloccato = (prima as { bloccatoVendita?: unknown }).bloccatoVendita;
+      if (campiValidati.bloccatoVendita === false && primaBloccato === true) await togliBlocchiPortale(tx, voce.id);
 
       risultato.push({ id: voce.id, campi: prima as Partial<Record<CampoEditabileInline, ValoreCampoInline>> });
     }

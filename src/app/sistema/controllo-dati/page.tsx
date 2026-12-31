@@ -7,14 +7,15 @@ import { getRegolePrezzi } from "@/db/impostazioni-app-queries";
 import { getMagazzino } from "@/db/queries";
 import { calcolaControlli } from "@/lib/controllo-dati";
 import { getPezziRimastiFuori } from "@/db/rimasti-fuori-queries";
-import { riportaInDepositoAction } from "./actions";
+import { rimettiOvunqueAction, riportaInDepositoAction } from "./actions";
+import { getBlocchiPortale } from "@/db/blocchi-portale-queries";
 
 export const dynamic = "force-dynamic";
 
 const ANTEPRIMA = 12;
 
 export default async function ControlloDatiPage() {
-  const [righe, regole, rimasti] = await Promise.all([getMagazzino(), getRegolePrezzi(), getPezziRimastiFuori()]);
+  const [righe, regole, rimasti, blocchi] = await Promise.all([getMagazzino(), getRegolePrezzi(), getPezziRimastiFuori(), getBlocchiPortale()]);
   const controlli = calcolaControlli(righe, regole.sogliaMinimaCatawiki);
   const daSistemare = controlli.filter((c) => c.righe.length > 0).length;
 
@@ -75,6 +76,39 @@ export default async function ControlloDatiPage() {
                 <Button type="submit" size="sm">Riporta tutti ({rimasti.length})</Button>
               </form>
             )}
+          </CardContent>
+        </Card>
+      )}
+
+      {blocchi.length > 0 && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2">
+              Sku bloccati su singoli portali <Badge variant="warning">{blocchi.length}</Badge>
+            </CardTitle>
+            <CardDescription>
+              &quot;Ritirato&quot; = tolto a mano con Ritira da qui. &quot;Escluso&quot; = da non pubblicare lì (di solito da un&apos;importazione).
+              Aprendo il lucchetto di uno sku questi blocchi si cancellano.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <ul className="max-h-96 divide-y overflow-y-auto text-sm">
+              {blocchi.map((b) => (
+                <li key={b.skuId} className="flex flex-wrap items-center gap-x-3 py-1.5">
+                  <Link href={`/magazzino/${b.skuId}`} className="font-mono text-xs hover:underline">{b.skuCode}</Link>
+                  <span>{b.opera}</span>
+                  <span className="text-xs text-muted-foreground">{b.portali.join(", ")}</span>
+                  {b.lucchetto ? (
+                    <span className="ml-auto text-xs text-muted-foreground">Lucchetto chiuso</span>
+                  ) : (
+                    <form action={rimettiOvunqueAction} className="ml-auto">
+                      <input type="hidden" name="skuId" value={b.skuId} />
+                      <Button type="submit" size="sm" variant="secondary">Rimetti ovunque</Button>
+                    </form>
+                  )}
+                </li>
+              ))}
+            </ul>
           </CardContent>
         </Card>
       )}
