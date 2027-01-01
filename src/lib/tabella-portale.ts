@@ -5,13 +5,14 @@
 //  - nuovo       = non e' in vetrina e dovrebbe esserci (verde)
 //  - modificato  = e' in vetrina ma pezzi / prezzo / testo sono da aggiornare (giallo)
 //  - esaurito    = e' in vetrina con pezzi > 0 e ora dovrebbe essere a 0 (arancio)
-//  - archiviare  = e' in vetrina ma e' bloccato o ritirato (rosso)
+//  - archiviare  = e' in vetrina ma e' bloccato o ritirato (rosso). Su Shopify NO (2027-01-01):
+//                  la pagina resta online, quindi va a 0 pezzi come un esaurito
 //  - online      = nessuna modifica (grigio); "esauritoOnline" = in vetrina a 0 pezzi
 //
 // Regole sui pezzi: fascia automatica sul disponibile libero (1-4 → 1, 5-8 → 2,
 // 9+ → 3); un valore scritto a mano vince ma non supera mai il disponibile.
-// Senza valore a mano si segnalano solo le DIMINUZIONI (come prima: gli
-// aumenti automatici non fanno lavoro inutile), tranne il ritorno da esaurito.
+// Si segnalano sia le diminuzioni sia gli AUMENTI (2027-01-01): quando la fascia
+// sale (es. da 1 a 2 pezzi) lo sku va tra le cose da modificare.
 
 import { prezziDiversi } from "@/lib/esposizione";
 
@@ -39,6 +40,7 @@ export type InputRigaPortale = {
   artista: string;
   opera: string;
   bloccatoQui: boolean;
+  restaOnlineAZero?: boolean; // Shopify: bloccato o ritirato = 0 pezzi, mai archiviato
   ritirato: boolean;
   libero: number;
   quantitaAutomatica: number; // dalla fascia (o fissa del canale)
@@ -120,6 +122,11 @@ export function calcolaRigaPortale(i: InputRigaPortale): RigaPortale | null {
   }
 
   if (i.bloccatoQui) {
+    if (i.restaOnlineAZero) {
+      return pezziOra > 0
+        ? { ...base, pezziDopo: 0, stato: "esaurito", motivi: ["pezzi"], esauritoOnline: false }
+        : { ...base, pezziDopo: 0, stato: "online", motivi: [], esauritoOnline: true };
+    }
     return { ...base, pezziDopo: 0, stato: "archiviare", motivi: [], esauritoOnline: false };
   }
 
@@ -128,7 +135,7 @@ export function calcolaRigaPortale(i: InputRigaPortale): RigaPortale | null {
     if (pezziOra > 0) return { ...base, stato: "esaurito", motivi: ["pezzi"], esauritoOnline: false };
   } else if (pezziOra === 0) {
     motivi.push("disponibile");
-  } else if (pezziOverride !== null || i.sempreDisponibile ? dopo !== pezziOra : pezziOra > dopo) {
+  } else if (dopo !== pezziOra) {
     motivi.push("pezzi");
   }
   if (prezziDiversi(i.reg?.prezzoCaricato ?? null, i.prezzoOggi)) motivi.push("prezzo");

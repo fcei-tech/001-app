@@ -9,11 +9,6 @@ const GARANZIA =
 const SPEDIZIONE = "Spedizione Professionale in tubo rigido. Firmare con riserva in caso di danni visibili.";
 const OFFERTE = "Le offerte sono ben accette.";
 
-// Regola VeRO: davanti a ogni CAMPARI (non CAMPARINO) va "per".
-export function regolaCampari(t: string): string {
-  return t.replace(/(\bper\s+)?\bCAMPARI\b/gi, "per CAMPARI");
-}
-
 export type SkuSubito = {
   skuCode: string;
   artista: string;
@@ -28,14 +23,14 @@ export type SkuSubito = {
 
 // Massimo 50 caratteri, parole intere.
 export function titoloSubito(s: Pick<SkuSubito, "artista" | "opera">): string {
-  const parole = regolaCampari(`Poster vintage ${s.artista} ${s.opera}`).replace(/\s+/g, " ").trim().split(" ");
+  const parole = `Poster vintage ${s.artista} ${s.opera}`.replace(/\s+/g, " ").trim().split(" ");
   let t = "";
   for (const p of parole) {
     const prova = t ? `${t} ${p}` : p;
     if (prova.length > 50) break;
     t = prova;
   }
-  return t.replace(/\s+per$/, "");
+  return t;
 }
 
 const misura = (v: string | null) => (v && Number(v) > 0 ? String(Number(v)).replace(".", ",") : null);
@@ -58,7 +53,7 @@ export function descrizioneSubito(s: SkuSubito): string {
         `Condizioni: ${s.condizione?.trim() || "buone, come da foto."}`,
       ];
   const testo = [...scheda.filter(Boolean), "", GARANZIA, SPEDIZIONE, OFFERTE, `Rif. ${s.skuCode}`].join("\n");
-  return regolaCampari(testo).slice(0, 2000);
+  return testo.slice(0, 2000);
 }
 
 export type AzioneSubito = "pubblica" | "modifica" | "togli";

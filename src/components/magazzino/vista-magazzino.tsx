@@ -40,6 +40,7 @@ import { CellTesto, CellSelect, CellMisura } from "@/components/magazzino/editab
 import { CellaCampoPersonalizzato } from "@/components/magazzino/cella-campo-personalizzato";
 import type { CampoPersonalizzato } from "@/lib/campi-personalizzati";
 import { FiltroTag } from "@/components/tag/filtro-tag";
+import { CellaTag } from "@/components/tag/cella-tag";
 import { FiltroSupporto } from "@/components/filtri/filtro-supporto";
 import { etichettaSupporto, leggiSupportoParam } from "@/lib/supporto";
 import { BarraFiltri, CampoFiltro, Scorciatoia, type ChipFiltro } from "@/components/filtri/barra-filtri";
@@ -122,6 +123,7 @@ const CAMPI_BULK = CAMPI_EDITABILI_INLINE.filter((c) => c !== "larghezza" && c !
 
 type RenderCtx = {
   sogliaCatawiki: number;
+  tagDisponibili: TagBreve[];
   tipi: { id: number; nome: string }[];
   salvaTesto: (r: RigaMagazzino, campo: CampoEditabileInline, valore: string) => void;
   salvaMisura: (r: RigaMagazzino, larghezza: string, altezza: string) => void;
@@ -418,8 +420,8 @@ const COLONNE: DefinizioneColonna[] = [
   },
   {
     id: "tag", etichetta: "Tag", defaultVisibile: true,
-    // Sola lettura (2026-10-30): i tag si cambiano dalla scheda sku o col bottone "Tag…".
-    render: (r) => <span className="text-sm">{r.tag || <span className="text-muted-foreground">—</span>}</span>,
+    // Modificabile dalla lista (2027-01-01): solo tag esistenti, con suggerimenti.
+    render: (r, ctx) => <CellaTag skuId={r.id} sku={r.skuCode} artista={r.artista} opera={r.opera} testo={r.tag} tag={ctx.tagDisponibili} />,
   },
   {
     id: "note", etichetta: "Note", defaultVisibile: false,
@@ -551,6 +553,7 @@ export type FiltriIniziali = {
   bloccato: string;
   disponibilita: string;
   senzafoto: string;
+  sempre: string;
   fotoperse: string;
   // "Solo con dati mancanti" (2026-09-29) - vedi colonna "datiMancanti" sopra.
   mancanti: string;
@@ -585,7 +588,7 @@ export function VistaMagazzino({
   sogliaCatawiki: number;
   tagDisponibili: TagBreve[];
   supportiPresenti: string[];
-  conteggi: { senzaFoto: number; fotoPerse: number; mancanti: number; bloccati: number };
+  conteggi: { senzaFoto: number; fotoPerse: number; mancanti: number; bloccati: number; sempre: number };
   canaliStatici: { id: number; nome: string }[];
   righe: RigaMagazzino[];
   tipi: { id: number; nome: string }[];
@@ -662,7 +665,7 @@ export function VistaMagazzino({
   // intervallo) - 2026-09-25, punto 3 del backlog UX FINALIZZATO, vedi
   // src/lib/selezione-multipla.ts.
   const { selezionati, setSelezionati, gestisciSeleziona, segnalaShift, selezionaTutti } =
-    useSelezioneMultipla<number>(righeMostrate.map((r) => r.id));
+    useSelezioneMultipla<number>(righeMostrate.map((r) => r.id), { mantieni: true });
   const idsSelezionati = useMemo(() => Array.from(selezionati), [selezionati]);
   const [errore, setErrore] = useState<string | null>(null);
   const [undoSlot, setUndoSlot] = useState<UndoSlot | null>(null);
@@ -790,6 +793,7 @@ export function VistaMagazzino({
   }
 
   const ctx: RenderCtx = {
+    tagDisponibili,
     sogliaCatawiki,
     correggiDaTabella,
     apriGiacenza: (r) => setGiacenzaSkuId(r.id),
@@ -864,6 +868,7 @@ export function VistaMagazzino({
     if (f.bloccato !== "tutti") params.set("bloccato", f.bloccato);
     if (f.disponibilita !== "tutti") params.set("disponibilita", f.disponibilita);
     if (f.senzafoto === "si") params.set("senzafoto", "si");
+    if (f.sempre === "si") params.set("sempre", "si");
     if (f.fotoperse === "si") params.set("fotoperse", "si");
     if (f.mancanti === "si") params.set("mancanti", "si");
     if (f.tag) params.set("tag", f.tag);
@@ -889,7 +894,7 @@ export function VistaMagazzino({
   // "Azzera tutto" toglie tutti i filtri (ricerca compresa); l'ordinamento ha
   // la sua voce "Togli l'ordinamento" nel menu Ordina.
   function azzeraFiltri() {
-    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", fotoperse: "no", mancanti: "no", tag: "", notag: "", supporto: "", valoreCaricoMin: "", valoreCaricoMax: "" };
+    const vuoti: typeof filtri = { q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", deposito: "tutti", bloccato: "tutti", disponibilita: "tutti", senzafoto: "no", sempre: "no", fotoperse: "no", mancanti: "no", tag: "", notag: "", supporto: "", valoreCaricoMin: "", valoreCaricoMax: "" };
     setFiltri(vuoti);
     applicaFiltri(vuoti);
   }
@@ -1067,6 +1072,7 @@ export function VistaMagazzino({
   if (filtri.disponibilita !== "tutti") chips.push({ id: "disponibilita", etichetta: "Disponibilità", valore: filtri.disponibilita === "esaurito" ? "Esaurito" : "Disponibile", rimuovi: () => cambia({ disponibilita: "tutti" }) });
   if (filtri.bloccato !== "tutti") chips.push({ id: "bloccato", etichetta: "Bloccato", valore: filtri.bloccato === "si" ? "Sì" : "No", rimuovi: () => cambia({ bloccato: "tutti" }) });
   if (filtri.supporto) chips.push({ id: "supporto", etichetta: "Supporto", valore: leggiSupportoParam(filtri.supporto).map(etichettaSupporto).join(", "), rimuovi: () => cambia({ supporto: "" }) });
+  if (filtri.sempre === "si") chips.push({ id: "sempre", etichetta: "Vendita", valore: "Sempre disponibili", rimuovi: () => cambia({ sempre: "no" }) });
   if (filtri.senzafoto === "si") chips.push({ id: "senzafoto", etichetta: "Foto", valore: "Senza foto", rimuovi: () => cambia({ senzafoto: "no" }) });
   if (filtri.fotoperse === "si") chips.push({ id: "fotoperse", etichetta: "Foto", valore: "Foto perse", rimuovi: () => cambia({ fotoperse: "no" }) });
   if (filtri.mancanti === "si") chips.push({ id: "mancanti", etichetta: "Dati mancanti", valore: "Sì", rimuovi: () => cambia({ mancanti: "no" }) });
@@ -1172,6 +1178,7 @@ export function VistaMagazzino({
             <Scorciatoia attiva={filtri.fotoperse === "si"} punto="bg-destructive" conteggio={conteggi.fotoPerse} onClick={() => cambia({ fotoperse: filtri.fotoperse === "si" ? "no" : "si" })} titolo="Sku con una foto il cui file non esiste piu' su Shopify">Foto perse</Scorciatoia>
             <Scorciatoia attiva={filtri.mancanti === "si"} punto="bg-warning" conteggio={conteggi.mancanti} onClick={() => cambia({ mancanti: filtri.mancanti === "si" ? "no" : "si" })} titolo="Sku a cui manca qualcosa per la pubblicazione">Dati mancanti</Scorciatoia>
             <Scorciatoia attiva={filtri.bloccato === "si"} punto="bg-destructive" conteggio={conteggi.bloccati} onClick={() => cambia({ bloccato: filtri.bloccato === "si" ? "tutti" : "si" })} titolo="Sku bloccati alla vendita">Bloccati</Scorciatoia>
+            <Scorciatoia attiva={filtri.sempre === "si"} punto="bg-primary" conteggio={conteggi.sempre} onClick={() => cambia({ sempre: filtri.sempre === "si" ? "no" : "si" })} titolo="Sku con la spunta Sempre disponibile">Sempre disponibili</Scorciatoia>
           </>
         }
       >
@@ -1305,7 +1312,7 @@ export function VistaMagazzino({
       )}
 
       {selezionati.size > 0 && (
-        <BarraSelezione n={selezionati.size} totale={righeMostrate.length} onDeseleziona={() => setSelezionati(new Set())}>
+        <BarraSelezione n={selezionati.size} nonVisibili={selezionati.size - righeMostrate.filter((r) => selezionati.has(r.id)).length} totale={righeMostrate.length} onDeseleziona={() => setSelezionati(new Set())}>
           <AssegnaTagSelezione
             tag={tagDisponibili}
             skuIds={Array.from(selezionati)}

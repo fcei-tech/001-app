@@ -6,11 +6,15 @@ import {
   creaTag,
   eliminaTag,
   impostaTagDiSku,
+  getTagBrevi,
+  getTagIdsDiSku,
+  suggerisciTagIdsPerArtista,
   impostaTipoTag,
   impostaVaiSuShopify,
   rinominaTag,
   togliTag,
 } from "@/db/tag-queries";
+import { suggerisciDaTesto } from "@/lib/famiglie-suggerimenti";
 
 type Esito = { ok: boolean; errore?: string; messaggio?: string };
 
@@ -116,4 +120,14 @@ export async function impostaTagSkuAction(skuId: number, tagIds: number[]): Prom
   } catch (e) {
     return errore(e);
   }
+}
+
+// Cella Tag del Magazzino: tag gia' assegnati allo sku e tag suggeriti (dalle parole di artista e
+// titolo, poi dagli altri sku dello stesso artista). I suggeriti non si applicano mai da soli.
+export async function leggiTagCellaAction(skuId: number, artista: string, opera: string): Promise<{ scelti: number[]; suggeriti: number[] }> {
+  const [scelti, tutti, perArtista] = await Promise.all([getTagIdsDiSku(skuId), getTagBrevi(), suggerisciTagIdsPerArtista(artista)]);
+  const daTesto = suggerisciDaTesto(artista, opera)
+    .map((nome) => tutti.find((t) => t.tipo === "soggetto" && t.nome.toLowerCase() === nome.toLowerCase())?.id)
+    .filter((id): id is number => id !== undefined);
+  return { scelti, suggeriti: [...new Set([...daTesto, ...perArtista])] };
 }

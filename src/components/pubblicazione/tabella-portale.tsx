@@ -222,9 +222,9 @@ export function TabellaPortale({
 
   const mostrate = mostraTutte ? filtrate : filtrate.slice(0, LIMITE_RIGHE);
   const { selezionati, setSelezionati, gestisciSeleziona, segnalaShift, selezionaTutti } =
-    useSelezioneMultipla<number>(mostrate.map((r) => r.skuId));
-  const scelti = mostrate.filter((r) => selezionati.has(r.skuId));
-  const tutti = mostrate.length > 0 && scelti.length === mostrate.length;
+    useSelezioneMultipla<number>(mostrate.map((r) => r.skuId), { mantieni: true });
+  const scelti = righe.filter((r) => selezionati.has(r.skuId));
+  const tutti = mostrate.length > 0 && mostrate.every((r) => selezionati.has(r.skuId));
   const sceltiDaInviare = scelti.filter((r) => r.stato !== "online").length;
   const nFile = scelti.length > 0 ? sceltiDaInviare : totale;
   // Su Subito "Segna come fatto" vale solo per le righe scelte: centinaia di
@@ -332,7 +332,7 @@ export function TabellaPortale({
             {totale === 0 ? "Nessuna modifica in attesa" : `${totale} ${pl(totale, "modifica", "modifiche")} in attesa`}
           </div>
           <div className="text-xs text-muted-foreground">
-            {`${nPubblicare} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti · ${riassunto.archiviati} da archiviare${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`}
+            {`${nPubblicare} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti ${riassunto.archiviati > 0 ? ` · ${riassunto.archiviati} da archiviare` : ""}${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -461,7 +461,8 @@ export function TabellaPortale({
                 ["nuovo", "Nuovi", nPubblicare, "bg-emerald-500/40"],
                 ["modificato", "Da modificare", riassunto.modificati, "bg-amber-400/50"],
                 ["esaurito", "Esauriti", riassunto.esauriti, "bg-orange-400/50"],
-                ["archiviare", "Da archiviare", riassunto.archiviati, "bg-red-500/40"],
+                // Shopify non archivia mai (i bloccati vanno a 0): il filtro compare solo se serve.
+                ...(riassunto.archiviati > 0 ? [["archiviare", "Da archiviare", riassunto.archiviati, "bg-red-500/40"]] : []),
                 ["completare", "Da completare", nCompletare, "bg-orange-400/50"],
               ]) as [Filtro, string, number, string][]
             ).map(([k, nome, n, colore]) => (
@@ -499,7 +500,7 @@ export function TabellaPortale({
         {eSubito && spiegaVista[filtro] && <p className="border-t px-4 py-2 text-sm text-muted-foreground">{spiegaVista[filtro]}</p>}
 
         {scelti.length > 0 && (
-          <BarraSelezione n={scelti.length} totale={mostrate.length} onDeseleziona={() => setSelezionati(new Set())} className="rounded-none border-y">
+          <BarraSelezione n={scelti.length} nonVisibili={scelti.length - mostrate.filter((r) => selezionati.has(r.skuId)).length} totale={mostrate.length} onDeseleziona={() => setSelezionati(new Set())} className="rounded-none border-y">
             <AssegnaTagSelezione
               tag={tagDisponibili}
               skuIds={scelti.map((x) => x.skuId)}

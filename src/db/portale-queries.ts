@@ -51,6 +51,7 @@ export async function calcolaTabelle(): Promise<{ canali: CanaleStatico[]; righe
         opera: s.opera,
         bloccatoQui: s.bloccatoVendita || motivoBlocco !== undefined,
         ritirato: !s.bloccatoVendita && motivoBlocco === "ritiro",
+        restaOnlineAZero: c.nome === "Shopify",
         libero,
         haFoto: skuConFoto.has(s.id),
         quantitaAutomatica: automatica,

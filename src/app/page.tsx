@@ -34,6 +34,7 @@ type SearchParams = {
   deposito?: string;
   bloccato?: string;
   disponibilita?: string;
+  sempre?: string;
   senzafoto?: string;
   fotoperse?: string;
   skueliminato?: string;
@@ -73,6 +74,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const bloccato = sp.bloccato === "si" || sp.bloccato === "no" ? sp.bloccato : undefined;
   const disponibilita = sp.disponibilita === "disponibile" || sp.disponibilita === "esaurito" ? sp.disponibilita : undefined;
   const senzaFoto = sp.senzafoto === "si";
+  const soloSempre = sp.sempre === "si";
   const soloFotoPerse = sp.fotoperse === "si";
   const soloDatiMancanti = sp.mancanti === "si";
   const tagIds = leggiTagParam(sp.tag);
@@ -83,12 +85,12 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
   const valoreCaricoMin = numeroParam(sp.valoreCaricoMin);
   const valoreCaricoMax = numeroParam(sp.valoreCaricoMax);
 
-  const filtriAttivi = Boolean(soloFotoPerse || q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || supporti.length > 0 || valoreCaricoMin != null || valoreCaricoMax != null);
+  const filtriAttivi = Boolean(soloSempre || soloFotoPerse || q || tipoId || condizione || proprietarioId || ubicazioneId || bloccato || disponibilita || senzaFoto || soloDatiMancanti || tagIds.length > 0 || escludiTagIds.length > 0 || supporti.length > 0 || valoreCaricoMin != null || valoreCaricoMax != null);
 
   const regolePrezzi = await getRegolePrezzi();
   const campiPersonalizzati = await getCampiPersonalizzati();
   const [righe, tipi, proprietari, ubicazioni, canaliStatici, tagDisponibili, prossimoLibero, blocchiCodici, righeTutte, supportiPresenti] = await Promise.all([
-    getMagazzino({ ricerca: q, tagIds, escludiTagIds, supporti, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, senzaFoto, soloDatiMancanti, valoreCaricoMin, valoreCaricoMax, ordina, direzione }),
+    getMagazzino({ ricerca: q, tagIds, escludiTagIds, supporti, tipoId, condizione, proprietarioId, ubicazioneId, bloccato, disponibilita, soloSempre, senzaFoto, soloDatiMancanti, valoreCaricoMin, valoreCaricoMax, ordina, direzione }),
     getTipiOggetto(),
     getProprietariAttivi(),
     getUbicazioniAttive(),
@@ -118,6 +120,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
     fotoPerse: base.filter((r) => conFotoPerse.has(r.id)).length,
     mancanti: base.filter((r) => campiMancanti(r, regolePrezzi.sogliaMinimaCatawiki).length > 0).length,
     bloccati: base.filter((r) => r.bloccatoVendita).length,
+    sempre: base.filter((r) => r.sempreDisponibile).length,
   };
 
   return (
@@ -160,6 +163,7 @@ export default async function MagazzinoPage({ searchParams }: { searchParams: Pr
             bloccato: bloccato ?? "tutti",
             disponibilita: disponibilita ?? "tutti",
             senzafoto: senzaFoto ? "si" : "no",
+            sempre: soloSempre ? "si" : "no",
             fotoperse: soloFotoPerse ? "si" : "no",
             mancanti: soloDatiMancanti ? "si" : "no",
             tag: tagIds.join(","),

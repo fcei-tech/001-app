@@ -25,7 +25,9 @@ import { useRef, useState } from "react";
 // di Radix che scatena onCheckedChange, sullo stesso evento nativo dello
 // stesso click sincrono) - vedi segnalaShift sotto, da passare a
 // onClickCapture sulla TableCell che contiene la Checkbox di riga.
-export function useSelezioneMultipla<T extends string | number>(idsVisibili: T[]) {
+// opzioni.mantieni (2027-01-01): la selezione RESTA anche quando ricerca o filtri nascondono le righe
+// (Magazzino, tabelle dei portali, picker): le azioni valgono per tutti i selezionati.
+export function useSelezioneMultipla<T extends string | number>(idsVisibili: T[], opzioni: { mantieni?: boolean } = {}) {
   const [selezionati, setSelezionati] = useState<Set<T>>(new Set());
   const ultimoIndice = useRef<number | null>(null);
 
@@ -39,7 +41,7 @@ export function useSelezioneMultipla<T extends string | number>(idsVisibili: T[]
   if (firma !== firmaPrec) {
     setFirmaPrec(firma);
     const visibili = new Set<T>(idsVisibili);
-    if ([...selezionati].some((id) => !visibili.has(id))) {
+    if (!opzioni.mantieni && [...selezionati].some((id) => !visibili.has(id))) {
       setSelezionati(new Set([...selezionati].filter((id) => visibili.has(id))));
     }
   }
@@ -76,7 +78,16 @@ export function useSelezioneMultipla<T extends string | number>(idsVisibili: T[]
   }
 
   function selezionaTutti(v: boolean) {
-    setSelezionati(v ? new Set(idsVisibili) : new Set());
+    setSelezionati((prev) => {
+      if (!opzioni.mantieni) return v ? new Set(idsVisibili) : new Set<T>();
+      // "Seleziona tutti" agisce solo sulle righe che vedi: le altre scelte restano.
+      const next = new Set(prev);
+      for (const id of idsVisibili) {
+        if (v) next.add(id);
+        else next.delete(id);
+      }
+      return next;
+    });
     ultimoIndice.current = null;
   }
 

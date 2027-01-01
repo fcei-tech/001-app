@@ -99,6 +99,7 @@ type SearchParams = {
   condizione?: string;
   proprieta?: string;
   confoto?: string;
+  sempre?: string;
   ordina?: string;
   direzione?: string;
   aggiunti?: string;
@@ -354,6 +355,7 @@ export default async function BatchPubblicazionePage({
   const condizione = sp.condizione && sp.condizione !== "tutti" ? sp.condizione : undefined;
   const proprietarioId = sp.proprieta && Number.isInteger(Number(sp.proprieta)) && Number(sp.proprieta) > 0 ? Number(sp.proprieta) : undefined;
   const conFoto = sp.confoto === "si";
+  const soloSempre = sp.sempre === "si";
   const ordina = sp.ordina && (COLONNE_ORDINABILI as string[]).includes(sp.ordina) ? (sp.ordina as ColonnaOrdinabile) : undefined;
   const direzione = sp.direzione === "desc" ? "desc" : sp.direzione === "asc" ? "asc" : undefined;
   const prezzoEbayMin = numeroParam(sp.prezzoEbayMin);
@@ -375,7 +377,7 @@ export default async function BatchPubblicazionePage({
   const pezziLiberiMin = sp.liberi && Number.isInteger(Number(sp.liberi)) && Number(sp.liberi) > 0 ? Number(sp.liberi) : undefined;
   const filtriAttiviPicker = Boolean(
     escludiTagIds.length > 0 || supporti.length > 0 || ubicazioneId || nascondiGiaInBatch || pezziLiberiMin != null ||
-    sp.q || tipoId || condizione || proprietarioId || conFoto ||
+    soloSempre || sp.q || tipoId || condizione || proprietarioId || conFoto ||
     prezzoEbayMin != null || prezzoEbayMax != null ||
     prezzoCatawikiMin != null || prezzoCatawikiMax != null ||
     riservaCatawikiMin != null || riservaCatawikiMax != null ||
@@ -392,7 +394,7 @@ export default async function BatchPubblicazionePage({
         // comportamento precedente.
         getSkuSelezionabiliPerBatch(
           {
-            ricerca: sp.q, tagIds, escludiTagIds, supporti, ubicazioneId, pezziLiberiMin,
+            ricerca: sp.q, soloSempre, tagIds, escludiTagIds, supporti, ubicazioneId, pezziLiberiMin,
             giaInBatch: nascondiGiaInBatch ? { valore: "no", canaleId: batch.canaleId } : undefined,
             tipoId, condizione, proprietarioId, conFoto, ordina, direzione,
             prezzoEbayMin, prezzoEbayMax, prezzoCatawikiMin, prezzoCatawikiMax,
@@ -609,6 +611,7 @@ export default async function BatchPubblicazionePage({
               filtriAttivi={filtriAttiviPicker}
               filtriIniziali={{
                 q: sp.q ?? "",
+                sempre: soloSempre ? "si" : "no",
                 tipo: tipoId ? String(tipoId) : "tutti",
                 condizione: condizione ?? "tutti",
                 proprieta: proprietarioId ? String(proprietarioId) : "tutti",

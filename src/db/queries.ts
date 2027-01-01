@@ -133,6 +133,8 @@ export type FiltriMagazzino = {
   // "no" = solo sku che non sono in nessun batch di questo canale.
   giaInBatch?: { valore: "si" | "no"; canaleId: number };
   bloccato?: "si" | "no";
+  // Solo gli sku con la spunta "Sempre disponibile".
+  soloSempre?: boolean;
   disponibilita?: "disponibile" | "esaurito";
   senzaFoto?: boolean;
   // Inverso di senzaFoto - solo sku con almeno una foto salvata. Dimensione
@@ -375,6 +377,7 @@ export async function getMagazzino(filtri: FiltriMagazzino = {}): Promise<RigaMa
   }
   if (filtri.bloccato === "si") condizioniWhere.push(eq(sku.bloccatoVendita, true));
   if (filtri.bloccato === "no") condizioniWhere.push(eq(sku.bloccatoVendita, false));
+  if (filtri.soloSempre) condizioniWhere.push(eq(sku.sempreDisponibile, true));
   if (filtri.proprietarioId) {
     condizioniWhere.push(
       exists(

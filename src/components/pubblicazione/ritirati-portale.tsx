@@ -77,7 +77,7 @@ export function RitiratiPortale({ canaleId, nomePortale, righe }: { canaleId: nu
                 escluso il {new Intl.DateTimeFormat("it-IT", { day: "2-digit", month: "2-digit", year: "numeric" }).format(new Date(r.ritiratoIl))}
               </span>
               {r.inVetrina && (
-                <span className="whitespace-nowrap text-xs text-muted-foreground">ancora in vetrina: da archiviare</span>
+                <span className="whitespace-nowrap text-xs text-muted-foreground">{nomePortale === "Shopify" ? "online: va a 0 pezzi" : "ancora in vetrina: da archiviare"}</span>
               )}
             </li>
           ))}

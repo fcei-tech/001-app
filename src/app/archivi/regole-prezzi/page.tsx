@@ -124,7 +124,7 @@ export default async function RegolePrezziPage() {
             Disponibile libero → pezzi da caricare: {fasce} (massimo {massimo}). <strong>Subito: sempre 1.</strong>
           </p>
           <p className="text-muted-foreground">
-            La quantità caricata non viene mai aumentata da sola: viene segnalata solo se supera il disponibile (&quot;Da abbassare&quot;).
+            Quando la quantità da mostrare cambia, in su o in giù, lo sku compare tra le cose da modificare.
           </p>
         </CardContent>
       </Card>

@@ -273,6 +273,8 @@ export type FiltriPickerIniziali = {
   condizione: string;
   proprieta: string;
   confoto: string;
+  // "si" = solo gli sku "Sempre disponibile".
+  sempre: string;
   // Filtri di profondita' min/max (2026-09-29, richiesta esplicita cliente
   // dopo il test batch #58: "i valori di prezzo, riserva, disponibilita'/
   // quantita' mi servono filtrabili piu' profondamente"). Stringhe (non
@@ -342,8 +344,9 @@ export function SelettoreLottiBatch({
   // Selezione multipla stile file-manager (shift+click estende a un
   // intervallo) - 2026-09-25, punto 3 del backlog UX FINALIZZATO, vedi
   // src/lib/selezione-multipla.ts.
-  const { selezionati, gestisciSeleziona, segnalaShift, selezionaTutti } = useSelezioneMultipla<number>(
-    righe.map((r) => r.id)
+  const { selezionati, gestisciSeleziona, segnalaShift, selezionaTutti, svuota } = useSelezioneMultipla<number>(
+    righe.map((r) => r.id),
+    { mantieni: true }
   );
   const colonneScelte = useMemo(() => COLONNE.filter((c) => colonne[c.id]), [colonne]);
   // Ordine scelto trascinando le intestazioni (solo queste: Sku resta fermo).
@@ -400,6 +403,7 @@ export function SelettoreLottiBatch({
     if (f.condizione !== "tutti") params.set("condizione", f.condizione);
     if (f.proprieta !== "tutti") params.set("proprieta", f.proprieta);
     if (f.confoto === "si") params.set("confoto", "si");
+    if (f.sempre === "si") params.set("sempre", "si");
     if (f.prezzoEbayMin) params.set("prezzoEbayMin", f.prezzoEbayMin);
     if (f.prezzoEbayMax) params.set("prezzoEbayMax", f.prezzoEbayMax);
     if (f.prezzoCatawikiMin) params.set("prezzoCatawikiMin", f.prezzoCatawikiMin);
@@ -436,7 +440,7 @@ export function SelettoreLottiBatch({
 
   function azzeraFiltri() {
     const vuoti: typeof filtri = {
-      q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", confoto: "no",
+      q: "", tipo: "tutti", condizione: "tutti", proprieta: "tutti", confoto: "no", sempre: "no",
       prezzoEbayMin: "", prezzoEbayMax: "", prezzoCatawikiMin: "", prezzoCatawikiMax: "",
       riservaCatawikiMin: "", riservaCatawikiMax: "", quantitaMin: "", quantitaMax: "", valoreCaricoMin: "", valoreCaricoMax: "", tag: "",
       notag: "", supporto: "", deposito: "tutti", inbatch: "tutti", liberi: "",
@@ -511,6 +515,13 @@ export function SelettoreLottiBatch({
             titolo="Mostra solo gli sku con almeno 2 pezzi liberi a magazzino (Disponibile meno Impegnato su altri batch confermati)"
           >
             Almeno 2 pezzi liberi
+          </Scorciatoia>
+          <Scorciatoia
+            attiva={filtri.sempre === "si"}
+            onClick={() => cambia({ sempre: filtri.sempre === "si" ? "no" : "si" })}
+            titolo="Solo gli sku con la spunta Sempre disponibile"
+          >
+            Sempre disponibili
           </Scorciatoia>
           </>
         }
@@ -671,7 +682,8 @@ export function SelettoreLottiBatch({
         />
       </BarraFiltri>
 
-      <form action={aggiungiLottiABatch} className="flex flex-col gap-3">
+      {/* La selezione resta tra una ricerca e l'altra: dopo "Aggiungi" (dati del form gia' letti) si azzera. */}
+      <form action={aggiungiLottiABatch} onSubmit={() => setTimeout(svuota, 0)} className="flex flex-col gap-3">
         <input type="hidden" name="batchId" value={batchId} />
         <input type="hidden" name="canaleId" value={canaleId} />
         {/* Prezzo/riserva NON si scrivono piu' qui (2026-09-29, richiesta
@@ -698,7 +710,11 @@ export function SelettoreLottiBatch({
           </p>
           <div className="flex items-center gap-3">
             {selezionati.size > 0 && (
-              <span className="text-sm text-muted-foreground">{selezionati.size} {pl(selezionati.size, "selezionato", "selezionati")}</span>
+              <span className="text-sm text-muted-foreground">
+                {selezionati.size} {pl(selezionati.size, "selezionato", "selezionati")}
+                {selezionati.size > righe.filter((r) => selezionati.has(r.id)).length && ` (${selezionati.size - righe.filter((r) => selezionati.has(r.id)).length} non visibili)`}
+                <button type="button" onClick={svuota} className="ml-2 underline underline-offset-4">Deseleziona</button>
+              </span>
             )}
             {selezionati.size > 0 && (
               <AssegnaTagSelezione tag={tagDisponibili} skuIds={Array.from(selezionati)} onEsito={(e) => setInfoTag(e.testo)} />
