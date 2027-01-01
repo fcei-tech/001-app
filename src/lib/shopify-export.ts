@@ -11,6 +11,24 @@
 // - colonna Condizione (metafield) VUOTA: rompeva l'import;
 // - virgola mai nei decimali di Dim (sempre il punto).
 
+import { FAMIGLIE } from "@/lib/famiglie-suggerimenti";
+
+// Campi dei filtri del sito (definiti su Shopify il 2027-01-01). Il CSV di
+// Shopify non accetta elenchi di testo: per questo i Temi sono un elenco di voci
+// (metaoggetti "tema_poster", scritti con il loro identificativo) e
+// Orientamento e Tela sono due campi separati. Provato su un prodotto vero.
+export const COLONNE_CAMPI_FILTRI = [
+  "Autore (product.metafields.custom.autore)",
+  "Temi (product.metafields.custom.temi)",
+  "Misura (product.metafields.custom.misura)",
+  "Epoca (product.metafields.custom.epoca)",
+  "Orientamento (product.metafields.custom.orientamento)",
+  "Tela (product.metafields.custom.tela)",
+] as const;
+
+// Categoria Shopify "Poster" (tassonomia standard).
+export const SHOPIFY_CATEGORIA = "hg-3-4-2-1";
+
 export const SHOPIFY_HEADER = [
   "Handle", "Title", "Body (HTML)", "Vendor", "Product Category", "Type", "Tags", "Published",
   "Option1 Name", "Option1 Value", "Option1 Linked To", "Option2 Name", "Option2 Value", "Option2 Linked To",
@@ -28,6 +46,7 @@ export const SHOPIFY_HEADER = [
   "Impostazioni dei prodotti correlati (product.metafields.shopify--discovery--product_recommendation.related_products_display)",
   "Boost dei prodotti per la ricerca (product.metafields.shopify--discovery--product_search_boost.queries)",
   "Variant Image", "Variant Weight Unit", "Variant Tax Code", "Cost per item", "Status",
+  ...COLONNE_CAMPI_FILTRI,
 ] as const;
 
 export const SHOPIFY_VENDOR = "POSTERCLUB";
@@ -132,6 +151,47 @@ export function buildBodyHtml(sku: SkuPerShopify, testo?: TestoPortale): string 
   return righe.join("<br>") + coda;
 }
 
+// Testo delle foto: autore e titolo (prima era il codice sku).
+export function altFoto(sku: SkuPerShopify): string {
+  return [pulisci(sku.artista), pulisci(sku.opera)].filter(Boolean).join(" - ") || sku.skuCode;
+}
+
+function misuraFiltro(latoLungo: number): string {
+  if (latoLungo <= 70) return "Fino a 70 cm";
+  if (latoLungo <= 100) return "71-100 cm";
+  if (latoLungo <= 140) return "101-140 cm";
+  return "Oltre 140 cm";
+}
+
+// Fascia di anni dal primo anno scritto ("circa 1950", "1980-1990").
+function epocaFiltro(anno: string | null): string {
+  const trovato = (anno ?? "").match(/(18|19|20)\d{2}/);
+  if (!trovato) return "";
+  const n = Number(trovato[0]);
+  if (n < 1950) return "Prima del 1950";
+  if (n < 1980) return "1950-1979";
+  if (n < 2000) return "1980-1999";
+  return "Dal 2000";
+}
+
+// Identificativo della voce su Shopify: "Cibo e bevande" -> "cibo-e-bevande".
+const handleTema = (nome: string) => nome.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+// Valori dei campi filtro, nello stesso ordine di COLONNE_CAMPI_FILTRI.
+export function campiFiltri(sku: SkuPerShopify): string[] {
+  const l = numero(sku.larghezza);
+  const a = numero(sku.altezza);
+  const temi = FAMIGLIE.filter((f) => (sku.tagTematici ?? []).some((t) => pulisci(t).toLowerCase() === f.toLowerCase()));
+  return [
+    pulisci(sku.artista).toUpperCase(),
+    temi.map(handleTema).join("; "),
+    l && a ? misuraFiltro(Math.max(l, a)) : "",
+    epocaFiltro(sku.anno),
+    l && a ? (l > a ? "Orizzontale" : "Verticale") : "",
+    eTela(sku.supporto) ? "Telato" : "",
+  ];
+}
+
 export function buildTag(sku: SkuPerShopify): string {
   const l = numero(sku.larghezza);
   const a = numero(sku.altezza);
@@ -141,7 +201,7 @@ export function buildTag(sku: SkuPerShopify): string {
   tag.push(`Artista:${pulisci(sku.artista)}`);
   if (l && a) {
     tag.push(`Dim:${formatMisura(l)}x${formatMisura(a)}`);
-    tag.push(Math.max(l, a) >= 140 && Math.min(l, a) > 100 ? "Formato: Grande" : "Formato: Medio-piccolo");
+    tag.push(Math.max(l, a) > 100 ? "Formato: Grande" : "Formato: Medio-piccolo");
     if (eTela(sku.supporto)) tag.push("LINEN BACKED");
     tag.push(l > a ? "HORIZONTAL" : "VERTICAL");
   } else if (eTela(sku.supporto)) {
@@ -175,11 +235,15 @@ export function generaRigheProdotto({ sku, quantita, foto, testo, prezzo }: Riga
     r[col("Handle")] = handle;
     r[col("Image Src")] = url;
     r[col("Image Position")] = String(i + 1);
-    r[col("Image Alt Text")] = sku.skuCode;
+    r[col("Image Alt Text")] = altFoto(sku);
     if (i === 0) {
       r[col("Title")] = buildTitolo(sku);
       r[col("Body (HTML)")] = buildBodyHtml(sku, testo);
       r[col("Vendor")] = SHOPIFY_VENDOR;
+      r[col("Product Category")] = SHOPIFY_CATEGORIA;
+      campiFiltri(sku).forEach((v, n) => {
+        r[col(COLONNE_CAMPI_FILTRI[n])] = v;
+      });
       r[col("Type")] = SHOPIFY_TIPO;
       r[col("Tags")] = buildTag(sku);
       r[col("Published")] = "TRUE";
@@ -258,6 +322,26 @@ export function generaCsvTesti(testi: TestoShopify[]): string {
 
 export function generaCsvArchiviati(arch: PerAggiornamento[]): string {
   return csv(COLONNE_ARCHIVIATI, arch.map((a) => [a.handle, a.titolo, "Title", "Default Title", a.skuCode, "archived"]));
+}
+
+// --- FILTRI: campi del sito per i prodotti gia' su Shopify ---------------------
+// Cambia solo categoria e campi dei filtri: tag, prezzo, pezzi, testi e foto
+// restano come sono su Shopify (i tag aggiunti a mano non si perdono).
+export const COLONNE_FILTRI = [
+  "Handle", "Title", "Option1 Name", "Option1 Value", "Variant SKU", "Product Category",
+  ...COLONNE_CAMPI_FILTRI,
+] as const;
+export type FiltriShopify = PerAggiornamento & { sku: SkuPerShopify };
+
+export function generaCsvFiltri(righe: FiltriShopify[]): string {
+  return csv(
+    COLONNE_FILTRI,
+    righe.map((f) => [f.handle, f.titolo, "Title", "Default Title", f.skuCode, SHOPIFY_CATEGORIA, ...campiFiltri(f.sku)])
+  );
+}
+
+export function nomeFileFiltriShopify(marca: string): string {
+  return `shopify_FILTRI-SITO_[SOLO-SOVRASCRIVI]_${marca}.csv`;
 }
 
 // Nomi dei file e spunte da usare nell'importazione di Shopify.

@@ -43,6 +43,8 @@ import {
   ETICHETTA_SCARTO_SHOPIFY,
   generaCsvAggiornamenti,
   generaCsvArchiviati,
+  generaCsvFiltri,
+  nomeFileFiltriShopify,
   generaCsvNuovi,
   generaCsvTesti,
   handleShopify,
@@ -405,6 +407,53 @@ async function generaFileShopify(canaleId: number, skuIds?: number[]): Promise<E
     await salvaFilePortale(canaleId, files.map((f) => f.nome).join("|"), incluse);
     aggiorna(canaleId);
     return { ok: true, files, inclusi: incluse.length, scartati };
+  }
+}
+
+// File FILTRI: categoria e campi dei filtri del sito per TUTTI i prodotti gia'
+// su Shopify. Non cambia stato, prezzi, pezzi, testi, tag o foto e non va
+// confermato: si puo' rifare quando si vuole.
+export async function generaFiltriShopifyAction(canaleId: number): Promise<EsitoFileShopify> {
+  try {
+    const canale = await getCanaleById(canaleId);
+    if (canale?.nome !== "Shopify") return { ok: false, errore: "Questo file esiste solo per Shopify." };
+    const online = (await getTabellaCanale(canaleId)).filter((r) => r.idPortale && r.titoloPortale);
+    if (online.length === 0) return { ok: false, errore: `Nessun prodotto collegato a Shopify. ${MOTIVO_NON_ALLINEATO}.` };
+    const ids = online.map((r) => r.skuId);
+    const [dati, tagMappa] = await Promise.all([
+      db
+        .select({
+          id: sku.id,
+          skuCode: sku.skuCode,
+          artista: sku.artista,
+          opera: sku.opera,
+          larghezza: sku.larghezza,
+          altezza: sku.altezza,
+          supporto: sku.supporto,
+          anno: sku.anno,
+        })
+        .from(sku)
+        .where(inArray(sku.id, ids)),
+      getTagShopifyPerSku(ids),
+    ]);
+    const datiPerId = new Map(dati.map((d) => [d.id, d]));
+    const righe = online
+      .sort((a, b) => a.skuCode.localeCompare(b.skuCode))
+      .flatMap((r) => {
+        const d = datiPerId.get(r.skuId);
+        return d ? [{ handle: r.idPortale!, titolo: r.titoloPortale!, skuCode: d.skuCode, sku: { ...d, tagTematici: tagMappa.get(d.id) ?? [] } }] : [];
+      });
+    const file: FileGenerato = {
+      tipo: "FILTRI",
+      nome: nomeFileFiltriShopify(marcaFile()),
+      csv: generaCsvFiltri(righe),
+      nSku: righe.length,
+      istruzione:
+        'Shopify: Prodotti → Importa. Spunta "Sovrascrivi i prodotti con handle corrispondenti" e togli "Pubblica i nuovi prodotti…". Cambia solo categoria e filtri.',
+    };
+    return { ok: true, files: [file], inclusi: righe.length };
+  } catch (e) {
+    return { ok: false, errore: `Generazione non riuscita: ${e instanceof Error ? e.message : "errore"}` };
   }
 }
 

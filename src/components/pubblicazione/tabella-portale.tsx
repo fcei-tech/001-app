@@ -19,6 +19,7 @@ import type { TagBreve } from "@/db/tag-queries";
 import {
   confermaFileAction,
   generaFilePortaleAction,
+  generaFiltriShopifyAction,
   ripristinaCellePortaleAction,
   ritiraDaPortaliAction,
   salvaCellaPortaleAction,
@@ -44,15 +45,15 @@ import { prezziDiversi } from "@/lib/esposizione";
 import { pl } from "@/lib/plurale";
 import { contaElencoSku, leggiElencoSku } from "@/lib/elenco-sku";
 
-const CHIAVE_COLONNE_SUBITO = "subito-portale";
-const COLONNE_SUBITO = [
+// Colonne a scelta, uguali su tutti i portali; su Subito Pezzi e Condizione partono nascoste.
+const colonnePortale = (portale: string) => [
   { id: "prezzo", etichetta: "Prezzo", defaultVisibile: true },
   { id: "descrizione", etichetta: "Descrizione", defaultVisibile: true },
-  { id: "pezzi", etichetta: "Pezzi ora → dopo", defaultVisibile: false },
-  { id: "condizione", etichetta: "Condizione", defaultVisibile: false },
+  { id: "pezzi", etichetta: "Pezzi ora → dopo", defaultVisibile: portale !== "Subito" },
+  { id: "condizione", etichetta: "Condizione", defaultVisibile: portale !== "Subito" },
 ];
 
-type Filtro = "tutti" | "da-inviare" | "nuovo" | "modificato" | "esaurito" | "archiviare" | "personalizzati" | "togliere" | "collegare" | "completare";
+type Filtro = "tutti" | "da-inviare" | "nuovo" | "modificato" | "personalizzati" | "togliere" | "collegare" | "completare";
 
 const euro = (n: number | null) => (n === null ? "—" : `${n.toFixed(2).replace(".", ",")} €`);
 
@@ -155,7 +156,7 @@ export function TabellaPortale({
   const router = useRouter();
   const [pending, start] = useTransition();
   const [cerca, setCerca] = useState("");
-  const [filtro, setFiltro] = useState<Filtro>(nomePortale === "Subito" ? "da-inviare" : "tutti");
+  const [filtro, setFiltro] = useState<Filtro>("tutti");
   const [tagScelti, setTagScelti] = useState<number[]>([]);
   // null = ordine predefinito (prima gli sku con modifiche in attesa, poi per SKU)
   const [ordinamento, setOrdinamento] = useState<{ chiave: string; dir: "asc" | "desc" } | null>(null);
@@ -172,9 +173,10 @@ export function TabellaPortale({
   // Chi non ha foto o prezzo non si puo' pubblicare: sta a parte e non conta
   // tra le cose da fare.
   const manca = (r: RigaPortale) => (daVerificare(r) ? null : cosaManca(r, nomePortale));
-  // Subito: colonne a scelta (menu "Colonne"). Altrove si vedono tutte.
-  const scelteColonne = useColonneVisibili(CHIAVE_COLONNE_SUBITO, COLONNE_SUBITO);
-  const vede = (id: string) => !eSubito || scelteColonne[id] !== false;
+  const chiaveColonne = `${nomePortale.toLowerCase()}-portale`;
+  const colonne = useMemo(() => colonnePortale(nomePortale), [nomePortale]);
+  const scelteColonne = useColonneVisibili(chiaveColonne, colonne);
+  const vede = (id: string) => scelteColonne[id] !== false;
   const griglia = ["1.25rem", "6rem", "minmax(6rem,1fr)", vede("pezzi") && "7.5rem", vede("prezzo") && "6.5rem", vede("condizione") && "8rem", vede("descrizione") && "6rem", "8.5rem"].filter(Boolean).join(" ");
   const [daScollegare, setDaScollegare] = useState<number | null>(null);
 
@@ -205,7 +207,7 @@ export function TabellaPortale({
         if (filtro === "togliere") return r.stato === "esaurito" || r.stato === "archiviare";
         if (filtro === "nuovo" && daVerificare(r)) return false;
         if (filtro === "personalizzati") return r.pezziOverride !== null || r.condizioneOverride !== null || r.descrizioneOverride !== null;
-        if (filtro === "nuovo" || filtro === "modificato" || filtro === "esaurito" || filtro === "archiviare") return r.stato === filtro;
+        if (filtro === "nuovo" || filtro === "modificato") return r.stato === filtro;
         return true;
       })
       .sort((a, b) => {
@@ -239,9 +241,9 @@ export function TabellaPortale({
     pubblica: nelPacchetto.filter((r) => r.stato === "nuovo").length,
   };
   const spiegaVista: Partial<Record<Filtro, string>> = {
-    togliere: "Non sono più disponibili ma risultano ancora su Subito.",
-    modificato: "Su Subito c'è un prezzo o un testo vecchio.",
-    nuovo: "Disponibili ma non ancora su Subito.",
+    togliere: `Non sono più disponibili ma risultano ancora disponibili su ${nomePortale}.`,
+    modificato: `Su ${nomePortale} c'è un prezzo, un testo o una quantità vecchia.`,
+    nuovo: `Disponibili ma non ancora in vendita su ${nomePortale}.`,
     completare: "Manca la foto o il prezzo: completali in Magazzino.",
     collegare: "Forse sono già online: collegali qui sopra.",
   };
@@ -294,6 +296,20 @@ export function TabellaPortale({
     });
   }
 
+  // Categoria e campi dei filtri del sito per tutti i prodotti gia' su Shopify.
+  function scaricaFiltri() {
+    start(async () => {
+      const r = await generaFiltriShopifyAction(canaleId);
+      const f = r.files?.[0];
+      if (!r.ok || !f) {
+        setEsito({ ok: false, testo: r.errore ?? "Errore." });
+        return;
+      }
+      scarica(f.nome, f.csv);
+      setEsito({ ok: true, testo: `File dei filtri scaricato (${f.nSku} sku): ${f.nome}`, dettaglio: [f.istruzione] });
+    });
+  }
+
   function generaPacchettoSubito() {
     start(async () => {
       const r = await generaPacchettoAction(canaleId, nelPacchetto.map((x) => x.skuId));
@@ -332,7 +348,7 @@ export function TabellaPortale({
             {totale === 0 ? "Nessuna modifica in attesa" : `${totale} ${pl(totale, "modifica", "modifiche")} in attesa`}
           </div>
           <div className="text-xs text-muted-foreground">
-            {`${nPubblicare} nuovi · ${riassunto.modificati} da modificare · ${riassunto.esauriti} esauriti ${riassunto.archiviati > 0 ? ` · ${riassunto.archiviati} da archiviare` : ""}${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`}
+            {`${nPubblicare} da pubblicare · ${riassunto.modificati} da modificare · ${riassunto.esauriti + riassunto.archiviati} da togliere${nCompletare > 0 ? ` · ${nCompletare} da completare (non contati)` : ""}`}
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -376,6 +392,12 @@ export function TabellaPortale({
                   <span className="font-medium">Segna come fatto, senza file ({nFile})</span>
                   <span className="text-xs text-muted-foreground">Per modifiche che hai già fatto a mano sul portale.</span>
                 </DropdownMenuItem>
+                {nomePortale === "Shopify" && (
+                  <DropdownMenuItem className="flex-col items-start gap-0.5" onSelect={scaricaFiltri}>
+                    <span className="font-medium">File dei filtri del sito</span>
+                    <span className="text-xs text-muted-foreground">Autore, tema, misura, epoca e formato di tutti i prodotti già online.</span>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           )}
@@ -445,24 +467,14 @@ export function TabellaPortale({
             </CampoFiltro>
           </BarraFiltri>
           <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label="Filtro per stato">
-            {((eSubito
-              ? [
+            {(([
+                ["tutti", "Tutti", righe.length, ""],
                 ["da-inviare", "Da fare", totale, ""],
-                ["togliere", "Da togliere", riassunto.esauriti + riassunto.archiviati, "bg-red-500/40"],
-                ["modificato", "Da correggere", riassunto.modificati, "bg-amber-400/50"],
                 ["nuovo", "Da pubblicare", nPubblicare, "bg-emerald-500/40"],
-                ["collegare", "Da collegare", nCollegare, ""],
-                ["completare", "Da completare", nCompletare, "bg-orange-400/50"],
-                ["tutti", "Tutti", righe.length, ""],
-              ]
-              : [
-                ["tutti", "Tutti", righe.length, ""],
-                ["da-inviare", "Da mandare", totale, ""],
-                ["nuovo", "Nuovi", nPubblicare, "bg-emerald-500/40"],
                 ["modificato", "Da modificare", riassunto.modificati, "bg-amber-400/50"],
-                ["esaurito", "Esauriti", riassunto.esauriti, "bg-orange-400/50"],
-                // Shopify non archivia mai (i bloccati vanno a 0): il filtro compare solo se serve.
-                ...(riassunto.archiviati > 0 ? [["archiviare", "Da archiviare", riassunto.archiviati, "bg-red-500/40"]] : []),
+                ["togliere", "Da togliere", riassunto.esauriti + riassunto.archiviati, "bg-red-500/40"],
+                // Solo Subito, e solo se ce ne sono.
+                ...(nCollegare > 0 ? [["collegare", "Da collegare", nCollegare, ""]] : []),
                 ["completare", "Da completare", nCompletare, "bg-orange-400/50"],
               ]) as [Filtro, string, number, string][]
             ).map(([k, nome, n, colore]) => (
@@ -479,11 +491,6 @@ export function TabellaPortale({
                 {nome} <span className="opacity-70">{n}</span>
               </button>
             ))}
-            {eSubito && (
-              <span className="ml-auto">
-                <SelettoreColonneLotti tipoCanale={CHIAVE_COLONNE_SUBITO} colonne={COLONNE_SUBITO} />
-              </span>
-            )}
             <button
               type="button"
               aria-pressed={filtro === "personalizzati"}
@@ -494,10 +501,13 @@ export function TabellaPortale({
             >
               Modificati a mano
             </button>
+            <span className="ml-auto">
+              <SelettoreColonneLotti tipoCanale={chiaveColonne} colonne={colonne} />
+            </span>
           </div>
         </div>
 
-        {eSubito && spiegaVista[filtro] && <p className="border-t px-4 py-2 text-sm text-muted-foreground">{spiegaVista[filtro]}</p>}
+        {spiegaVista[filtro] && <p className="border-t px-4 py-2 text-sm text-muted-foreground">{spiegaVista[filtro]}</p>}
 
         {scelti.length > 0 && (
           <BarraSelezione n={scelti.length} nonVisibili={scelti.length - mostrate.filter((r) => selezionati.has(r.skuId)).length} totale={mostrate.length} onDeseleziona={() => setSelezionati(new Set())} className="rounded-none border-y">
@@ -560,7 +570,7 @@ export function TabellaPortale({
               const cambiato = prezziDiversi(r.prezzoOnline, r.prezzoOggi);
               const link = r.idPortale ? linkAnnunci[r.idPortale] : undefined;
               const collegato = eSubito && r.inVetrina && !!r.idPortale;
-              const etichettaStato = manca(r) ?? (daVerificare(r) ? "Da collegare" : eSubito && r.stato === "nuovo" ? "Da pubblicare" : eSubito && (r.stato === "esaurito" || r.stato === "archiviare") ? "Da togliere" : r.stato === "nuovo" && nomePortale === "Shopify" && r.idPortale ? "Da riattivare" : r.stato === "modificato" ? r.motivi.map((m) => ETICHETTA_MOTIVO_MODIFICA[m]).join(", ") : r.esauritoOnline ? "Esaurito (online)" : ETICHETTA_STATO[r.stato]);
+              const etichettaStato = manca(r) ?? (daVerificare(r) ? "Da collegare" : r.stato === "esaurito" || r.stato === "archiviare" ? "Da togliere" : r.stato === "nuovo" && nomePortale === "Shopify" && r.idPortale ? "Da riattivare" : r.stato === "nuovo" ? "Da pubblicare" : r.stato === "modificato" ? r.motivi.map((m) => ETICHETTA_MOTIVO_MODIFICA[m]).join(", ") : r.esauritoOnline ? "Esaurito (online)" : ETICHETTA_STATO[r.stato]);
               return (
                 <li key={r.skuId} style={{ gridTemplateColumns: griglia }} className={`grid items-center gap-3 border-t px-4 py-2 text-sm ${SFONDO[r.stato]}`}>
                   <span onClickCapture={segnalaShift}>

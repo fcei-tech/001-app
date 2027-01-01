@@ -7,8 +7,8 @@ import { getNumeriPubblicazione, type NumeriCanale } from "@/db/pubblicazione-nu
 import { colorePrincipale, fasceDelCanale } from "@/lib/colori-canali";
 import { BarraCanale } from "@/components/pubblicazione/barra-canale";
 
-// Un tasto per portale: nome grande, barra live (esposti su disponibili per i portali,
-// costo e riserva per le aste) e un contatore a 4 cifre. Un portale nuovo compare da solo.
+// Portali: un riquadro per portale, affiancati, con l'anello degli esposti sui disponibili.
+// Aste: una riga per casa con barra costo/riserva e contatori. Un canale nuovo compare da solo.
 const GRUPPI = [
   { titolo: "Portali", tipi: ["statico"] },
   { titolo: "Aste", tipi: ["asta_online", "asta_fisica"] },
@@ -41,30 +41,10 @@ function Contatore({ valore, etichetta, cifre: nCifre = 4 }: { valore: number; e
   );
 }
 
-function Striscia({ n, colore, maxRiserva, daInviare }: { n: NumeriCanale | undefined; colore: string; maxRiserva: number; daInviare: number }) {
+function Striscia({ n, colore, maxRiserva }: { n: NumeriCanale | undefined; colore: string; maxRiserva: number }) {
   const testo = testoSu(colore);
   if (!n) return null;
-  if (n.tipo === "vetrina") {
-    const pct = n.disponibili > 0 ? Math.min(100, Math.round((n.esposti / n.disponibili) * 100)) : 0;
-    return (
-      <>
-        <div className="relative flex h-[60px] min-w-0 flex-1 overflow-hidden rounded-lg" style={{ backgroundColor: `${colore}1F` }}>
-          <div className="flex h-full items-center gap-2 px-3" style={{ width: `${pct}%`, minWidth: 128, backgroundColor: colore, color: testo }}>
-            <span className="text-2xl font-semibold tabular-nums leading-none">{n.esposti}</span>
-            <span className="flex flex-col text-[11px] leading-tight">
-              <span className="font-semibold">{pct}%</span>
-              <span className="opacity-80">esposti</span>
-            </span>
-          </div>
-          <div className="flex flex-1 items-center justify-end gap-2 px-3 text-right">
-            <span className="text-xl font-semibold tabular-nums leading-none">{n.disponibili}</span>
-            <span className="text-[11px] leading-tight text-muted-foreground">disponibili</span>
-          </div>
-        </div>
-        <Contatore valore={daInviare} etichetta="da inviare" />
-      </>
-    );
-  }
+  if (n.tipo === "vetrina") return null;
   const larghezza = maxRiserva > 0 ? Math.max(35, Math.round((n.riserva / maxRiserva) * 100)) : 35;
   const scuro = n.riserva > 0 ? Math.min(100, (n.costo / n.riserva) * 100) : 0;
   return (
@@ -90,6 +70,23 @@ function Striscia({ n, colore, maxRiserva, daInviare }: { n: NumeriCanale | unde
       <Contatore valore={n.batch} etichetta="batch" cifre={2} />
       <Contatore valore={n.lotti} etichetta="lotti" />
     </>
+  );
+}
+
+// Anello: la parte colorata e' la quota esposta, quella chiara quanto manca.
+function Anello({ esposti, disponibili, colore }: { esposti: number; disponibili: number; colore: string }) {
+  // Per difetto: 100% solo quando sono davvero esposti tutti.
+  const pct = disponibili > 0 ? Math.min(100, Math.floor((esposti / disponibili) * 100)) : 0;
+  const raggio = 52;
+  const giro = 2 * Math.PI * raggio;
+  return (
+    <div className="relative size-32">
+      <svg viewBox="0 0 120 120" className="size-full -rotate-90" aria-hidden>
+        <circle cx="60" cy="60" r={raggio} fill="none" stroke={colore} strokeOpacity={0.15} strokeWidth={13} />
+        <circle cx="60" cy="60" r={raggio} fill="none" stroke={colore} strokeWidth={13} strokeDasharray={`${(giro * pct) / 100} ${giro}`} />
+      </svg>
+      <span className="absolute inset-0 flex items-center justify-center text-2xl font-semibold tabular-nums">{pct}%</span>
+    </div>
   );
 }
 
@@ -121,11 +118,34 @@ export default async function PubblicazionePage() {
               return (
                 <section key={gruppo.titolo} aria-label={gruppo.titolo}>
                   <h2 className="mb-3 text-sm font-semibold">{gruppo.titolo}</h2>
-                  <div className="flex flex-col gap-3">
+                  <div className={gruppo.titolo === "Portali" ? "grid grid-cols-1 gap-3 sm:grid-cols-3" : "flex flex-col gap-3"}>
                     {elenco.map((c) => {
                       const colore = colorePrincipale(c) ?? "#6B7280";
                       const fasce = fasceDelCanale(c);
                       const daInviare = daFareMap.get(c.id)?.length ?? 0;
+                      const n = numeri.get(c.id);
+                      if (gruppo.titolo === "Portali") {
+                        return (
+                          <Link
+                            key={c.id}
+                            href={`/pubblicazione/${c.id}`}
+                            className="relative flex flex-col items-center gap-3 overflow-hidden rounded-xl border bg-card px-4 pb-4 pt-6 transition-colors hover:border-primary/50 hover:bg-muted/30"
+                          >
+                            <span className="pointer-events-none absolute inset-x-0 top-0 h-2" style={{ backgroundColor: colore }} aria-hidden />
+                            <span className="max-w-full truncate text-[22px] font-semibold tracking-tight">{c.nome}</span>
+                            {n?.tipo === "vetrina" && (
+                              <>
+                                <Anello esposti={n.esposti} disponibili={n.disponibili} colore={colore} />
+                                <span className="text-sm text-muted-foreground">
+                                  <span className="font-semibold tabular-nums text-foreground">{n.esposti}</span> di{" "}
+                                  <span className="tabular-nums">{n.disponibili}</span> esposti
+                                </span>
+                              </>
+                            )}
+                            <Contatore valore={daInviare} etichetta="da inviare" />
+                          </Link>
+                        );
+                      }
                       return (
                         <Link
                           key={c.id}
@@ -138,7 +158,7 @@ export default async function PubblicazionePage() {
                             <span className="pointer-events-none absolute inset-y-0 left-0 w-5" style={{ backgroundColor: colore }} aria-hidden />
                           )}
                           <span className="w-[150px] shrink-0 truncate text-[22px] font-semibold tracking-tight">{c.nome}</span>
-                          <Striscia n={numeri.get(c.id)} colore={colore} maxRiserva={maxRiserva} daInviare={daInviare} />
+                          <Striscia n={n} colore={colore} maxRiserva={maxRiserva} />
                           <ChevronRight className="size-5 shrink-0 text-muted-foreground transition-transform group-hover:translate-x-0.5" />
                         </Link>
                       );
